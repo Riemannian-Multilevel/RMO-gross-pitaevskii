@@ -182,7 +182,7 @@ python3 ../study.py
 This runs three stages, which can also be run one at a time (`python3 ../study.py study|median|figures`):
 
 - `study`: every configuration runs `--reps` times (default 3). Each study gets a new directory
-  `runs/l<level>_<potential>_<date>_<time>_<commit>/` (`-dirty` is added for uncommitted changes), with the
+  `runs/l<level>_<potential>[_lumped]_<date>_<time>_<commit>/` (`-dirty` is added for uncommitted changes), with the
   tables of the repetitions in `rep<k>/`, the source state (`commit.txt`, `dirty.txt`, `dirty.patch`), the
   parameters (`params.txt`) and the binary used. `runs/latest` links to the last study. An existing directory
   is never overwritten.

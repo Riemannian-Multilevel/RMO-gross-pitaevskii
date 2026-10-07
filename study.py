@@ -8,7 +8,7 @@
 
   study    REPS repetitions of all runs in OUT/rep<k>/, with the source state (commit.txt, dirty.txt,
            dirty.patch), the parameters (params.txt) and the binary used (main_coarse). Every study gets a
-           new directory runs/l<level>_<potential>_<date>_<time>_<commit>, with -dirty after the commit if
+           new directory runs/l<level>_<potential>[_lumped]_<date>_<time>_<commit>, with -dirty after the commit if
            tracked files have uncommitted changes; runs/latest links to the last one.
   median   plot/median_tables.py: tables with the median CPU time over the repetitions in OUT/
   figures  plot/plot_convergence.py: Figures 7-9 per beta and metric in OUT/figures/b<beta>/; a figure
@@ -71,6 +71,7 @@ def parse_args():
     p.add_argument("--boundary", default="dirichlet")
     p.add_argument("--potential", default="optical_lattice", help="also the ending of the file names")
     p.add_argument("--line-search", default=1, type=int, choices=[0, 1])
+    p.add_argument("--mass-lumping", default=0, type=int, choices=[0, 1])
     p.add_argument("--simple-table", default=1, type=int, choices=[0, 1])
     p.add_argument("--plot-args", default="", help="options of plot_convergence.py, e.g. --plot-args='--format tex'")
     a = p.parse_args()
@@ -83,12 +84,13 @@ def parse_args():
 
 
 def study_dir(a):
-    """A new directory runs/l<level>_<potential>_<date>_<time>_<commit>[-dirty]."""
+    """A new directory runs/l<level>_<potential>[_lumped]_<date>_<time>_<commit>[-dirty]."""
     commit = git("rev-parse", "--short", "HEAD").strip()
     if git("status", "--porcelain", "--untracked-files=no"):
         commit += "-dirty"
     now = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    return Path(f"runs/l{a.top_level}_{a.potential}_{now}_{commit}")
+    lumped = "_lumped" if a.mass_lumping else ""
+    return Path(f"runs/l{a.top_level}_{a.potential}{lumped}_{now}_{commit}")
 
 
 def record_source(a, out):
@@ -117,6 +119,8 @@ def runs(a, binary):
     common = [binary, "--potential", a.potential, "--boundary", a.boundary, "--radius", a.radius]
     if a.line_search:
         common.append("--line-search")
+    if a.mass_lumping:
+        common.append("--mass-lumping")
     if a.simple_table:
         common.append("--simple-table")
     L = a.top_level
