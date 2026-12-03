@@ -61,6 +61,30 @@ inline std::string_view table_cell(CoarseStep s)
     }
 }
 
+// Result of the coarse condition ||R g||_H >= kappa ||g||_h, ||g||_h > eps of FullApproximationScheme
+// NONE:        not evaluated
+// HOLDS:       fulfilled; the coarser level is entered
+// FAILS_KAPPA: ||R g||_H < kappa ||g||_h
+// FAILS_EPS:   ||g||_h <= eps; the condition is not evaluated again in this cycle. Takes precedence over
+//              FAILS_KAPPA
+enum class CoarseCondition {
+    NONE,
+    HOLDS,
+    FAILS_KAPPA,
+    FAILS_EPS
+};
+
+//! Table cell of the result of the coarse condition (found by the table observers through ADL)
+inline std::string_view table_cell(CoarseCondition c)
+{
+    switch (c) {
+        case CoarseCondition::HOLDS:       return "ok";
+        case CoarseCondition::FAILS_KAPPA: return "<kappa";
+        case CoarseCondition::FAILS_EPS:   return "<eps";
+        default:                           return "";
+    }
+}
+
 //! One evaluated iterate of a (multilevel) descent method. The described fields are reported by
 //! every solver; unset optional fields are not reported.
 struct CycleInfo
@@ -78,14 +102,15 @@ struct CycleInfo
     //! Algorithmic outcome, generic
     CycleStatus status = CycleStatus::NONE;
 
-    //! Coarse condition norms, set on levels with a coarser level
+    //! Coarse condition before this step: its norms (set only where it is evaluated) and its result
     std::optional<double> grad_norm       = std::nullopt;
     std::optional<double> grad_restr_norm = std::nullopt;
+    CoarseCondition       cond            = CoarseCondition::NONE;
 };
 
-// grad_norm and grad_restr_norm first: column order of the tables
+// The coarse condition first: column order of the tables
 BOOST_DESCRIBE_STRUCT(CycleInfo, (),
-    (grad_norm, grad_restr_norm, iter, level, coarse, lac_iter, residual, energy, step, min_value, elapsed));
+    (grad_norm, grad_restr_norm, cond, iter, level, coarse, lac_iter, residual, energy, step, min_value, elapsed));
 
 
 

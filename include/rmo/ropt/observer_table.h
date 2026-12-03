@@ -22,6 +22,8 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 /**
  * @file
@@ -132,33 +134,33 @@ struct ConvergenceTable : dealii::ConvergenceTable {
  * @brief ConvergenceTableObserver: iteration history as one convergence table per level.
  *
  * Records the iteration history in one table per level, written when that level's cycle finishes.
- * InfoType: described with BOOST_DESCRIBE_STRUCT (one column per described member) and has a member `level`;
- * an unset `std::optional` member adds no value, so its column exists only on levels where it is set.
+ * InfoType: described with BOOST_DESCRIBE_STRUCT (one column per described member) and has a member `level`.
+ * A `std::optional` member is a column only on levels where it is set in some row; there, an unset value is
+ * written as zero, since the columns of a TableHandler must have equal length.
  */
 template <typename InfoType>
 class ConvergenceTableObserver : public IterationObserver<InfoType>
 {
+    using Members = boost::describe::describe_members<InfoType, boost::describe::mod_public>;
+
 public:
     explicit ConvergenceTableObserver(unsigned min_level = 0, unsigned max_level = 0, ColumnPrecision precision = {})
         : m_precision(std::move(precision))
     {
         conv_table_mg.resize(min_level, max_level);
+        rows_mg.resize(min_level, max_level);
     }
 
-    void begin_level(unsigned level) override { conv_table_mg[level].clear(); }
+    void begin_level(unsigned level) override { rows_mg[level].clear(); }
 
-    void add(const InfoType& info) override
-    {
-        auto& table = conv_table_mg[info.level];
-
-        boost::mp11::mp_for_each<boost::describe::describe_members<InfoType, boost::describe::mod_public>>([&](auto D) {
-            add_cell(table, D.name, info.*D.pointer);
-        });
-    }
+    // The table is built in end_level(), when it is known which optional members are set on the level
+    void add(const InfoType& info) override { rows_mg[info.level].push_back(info); }
 
     void end_level(unsigned level, std::ostream& os) override
     {
         auto& table = conv_table_mg[level];
+        table.clear();
+        fill(table, rows_mg[level]);
 
         for (const auto& col : m_float_columns) {
             if (table.has_column(col)) {
@@ -175,16 +177,35 @@ public:
     const ConvergenceTable& get_table(unsigned level) const { return conv_table_mg[level]; }
 
 private:
-    //! Adds @p value to the column @p name; an unset optional adds nothing.
+    //! One column per described member, filled column by column in the order of the description
+    void fill(ConvergenceTable& table, const std::vector<InfoType>& rows)
+    {
+        boost::mp11::mp_for_each<Members>([&](auto D) {
+            using T = std::remove_cvref_t<decltype(std::declval<const InfoType&>().*D.pointer)>;
+
+            if constexpr (detail::is_optional_v<T>) {
+                const bool is_set = std::ranges::any_of(rows, [&](const InfoType& row) {
+                    return (row.*D.pointer).has_value();
+                });
+                if (is_set) {
+                    for (const auto& row : rows) {
+                        add_cell(table, D.name, (row.*D.pointer).value_or(typename T::value_type{}));
+                    }
+                }
+            }
+            else {
+                for (const auto& row : rows) {
+                    add_cell(table, D.name, row.*D.pointer);
+                }
+            }
+        });
+    }
+
+    //! Adds @p value to the column @p name
     template <typename T>
     void add_cell(ConvergenceTable& table, const std::string& name, const T& value)
     {
-        if constexpr (detail::is_optional_v<T>) {
-            if (value) {
-                add_cell(table, name, *value);
-            }
-        }
-        else if constexpr (std::is_same_v<T, bool>) {
+        if constexpr (std::is_same_v<T, bool>) {
             table.add_value(name, value ? "*" : " ");
         }
         else if constexpr (requires { table_cell(value); }) {
@@ -201,6 +222,7 @@ private:
     }
 
     ColumnPrecision m_precision;
+    dealii::MGLevelObject<std::vector<InfoType>> rows_mg;   ///< Rows of the current cycle on each level
     dealii::MGLevelObject<ConvergenceTable> conv_table_mg;
     std::set<std::string> m_float_columns;  ///< Columns written in scientific notation
 };

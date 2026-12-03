@@ -235,10 +235,6 @@ public:
         info.step      = 0.0;   // no step taken yet
         info.elapsed   = timer.cpu_time();
 
-        // this level has a coarser one: report the condition norms
-        info.grad_norm = 0.0;
-        info.grad_restr_norm = 0.0;
-
         // Residual at x, passed to the next fine-step gradient (inner tolerance)
         double residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
 
@@ -257,9 +253,10 @@ public:
 
         // Begin (W-)cycle
         for (unsigned i = 1; i <= options_descent_mg[level].max_iter; i++) {
-            // Coarse-condition norms for this step; left at 0 when the condition is not evaluated
-            double cond_grad_norm       = 0.0;
-            double cond_grad_restr_norm = 0.0;
+            // Coarse condition before this step: norms and result, unset if it is not evaluated
+            std::optional<double> cond_grad_norm;
+            std::optional<double> cond_grad_restr_norm;
+            CoarseCondition cond = CoarseCondition::NONE;
             // Marker of this step; DISCARDED if a coarse direction is replaced by a gradient step
             CoarseStep coarse_step = CoarseStep::NONE;
 
@@ -283,7 +280,18 @@ public:
                 }
 
                 // Different values of kappa for different levels?
-                if (norm_coarse >= options_fas.kappa * norm_level && norm_level > options_fas.eps) {
+                // The tests are negated, so that NaN norms fail the condition
+                if (!(norm_level > options_fas.eps)) {
+                    cond = CoarseCondition::FAILS_EPS;
+                }
+                else if (!(norm_coarse >= options_fas.kappa * norm_level)) {
+                    cond = CoarseCondition::FAILS_KAPPA;
+                }
+                else {
+                    cond = CoarseCondition::HOLDS;
+                }
+
+                if (cond == CoarseCondition::HOLDS) {
                     // Initialize coarse trial point as the restricted fine point
                     Vector<double> zk = state.y;
 
@@ -339,6 +347,7 @@ public:
                     // coarse condition values
                     info.grad_norm       = cond_grad_norm;
                     info.grad_restr_norm = cond_grad_restr_norm;
+                    info.cond            = cond;
 
                     residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
 
@@ -380,6 +389,7 @@ fine_step:
                 // coarse condition values
                 info.grad_norm       = cond_grad_norm;
                 info.grad_restr_norm = cond_grad_restr_norm;
+                info.cond            = cond;
 
                 residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
 

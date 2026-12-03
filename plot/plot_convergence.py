@@ -63,7 +63,7 @@ def load_org_table(path):
     """Parses a dealii org-mode convergence table (a single '| col | col |
     ... |' table, no separator row, so every parsed row before the header
     is data) into a DataFrame. All columns are coerced to numeric except
-    "coarse" (a "*"/blank marker column), with unparseable cells (e.g. the
+    the marker columns "coarse" and "cond", with unparseable cells (e.g. the
     leading "-" in the rate columns) becoming NaN.
     """
     path = Path(path)
@@ -75,7 +75,7 @@ def load_org_table(path):
 
     df = pd.DataFrame(data, columns=header)
     for col in df.columns:
-        if col == "coarse":
+        if col in ("coarse", "cond"):
             continue
         df[col] = pd.to_numeric(df[col], errors="coerce")
 

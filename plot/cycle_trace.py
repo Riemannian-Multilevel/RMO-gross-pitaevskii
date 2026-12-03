@@ -15,8 +15,9 @@ Events
     start                  starting value of a cycle (rows with iter 0, if the log has them)
     condition holds (r)    coarse condition fulfilled, r = grad_restr_norm / grad_norm; the coarser level
                            is entered. Inferred from the rows of the coarser levels that follow.
-    condition fails (r)    coarse condition evaluated and not fulfilled; a gradient step follows. With
-                           --kappa and --eps the failed test is named.
+    condition fails (r)    coarse condition evaluated and not fulfilled; a gradient step follows. The
+                           failed test is named from the column cond, or for older logs without it,
+                           from --kappa and --eps.
     * coarse step          result of the descent above it
     - coarse discarded     the descent above gave no usable direction; this row is the gradient step taken
     gradient step          coarse condition not evaluated
@@ -84,24 +85,32 @@ def number(row, column):
         return None
 
 
+FAILED_TEST = {"<kappa": "< kappa", "<eps": "grad_norm <= eps"}   # cells of the column cond
+
+
 def condition(row):
-    """(r, text) for an evaluated coarse condition, r = grad_restr_norm / grad_norm; (None, "") if it was
-    not evaluated (blank or zero norms)."""
+    """The coarse condition before the step of this row: None if it was not evaluated, else (r, text,
+    failed) with r = grad_restr_norm / grad_norm, its text " (0.476)", and the test that failed according
+    to the column cond ("" if the condition holds). Older logs have no column cond and write zero norms
+    where the condition is not evaluated."""
     norm, restr = number(row, "grad_norm"), number(row, "grad_restr_norm")
-    if not norm or restr is None:
-        return None, ""
-    r = restr / norm
-    return r, f"({r:.3f})"
+    r = restr / norm if norm and restr is not None else None
+    text = f" ({r:.3f})" if r is not None else ""
+    if "cond" in row:
+        if row["cond"] == "":
+            return None
+        return r, text, FAILED_TEST.get(row["cond"], "")
+    return (r, text, "") if r is not None else None
 
 
 def failed_test(row, r, kappa, eps):
-    """Which test of the coarse condition failed, if --kappa and --eps tell."""
+    """Which test of the coarse condition failed, if --kappa and --eps tell (logs without the column cond)."""
     reasons = []
     if kappa is not None and r < kappa:
         reasons.append(f"< kappa = {kappa:g}")
     if eps is not None and number(row, "grad_norm") <= eps:
         reasons.append(f"grad_norm <= eps = {eps:g}")
-    return ": " + ", ".join(reasons) if reasons else ""
+    return ", ".join(reasons)
 
 
 def numbers(row):
@@ -114,7 +123,7 @@ def is_plain(node):
     """A gradient step without a coarse condition: rows of this kind are shortened by --max-level-rows."""
     row = node["row"]
     return not node["children"] and row.get("coarse", "") == "" and row["_iter"] != 0 \
-        and condition(row)[0] is None
+        and condition(row) is None
 
 
 def emit(nodes, depth_of, width, a, out):
@@ -123,7 +132,7 @@ def emit(nodes, depth_of, width, a, out):
         row, level = node["row"], node["level"]
         indent = "  " * depth_of[level]
         head = f"{indent}L{level:>2} it {row['_iter']:>3}  "
-        r, shown = condition(row)
+        cond = condition(row)
         marker = row.get("coarse", "")
 
         # Shorten long runs of plain steps (coarsest level): the first max_level_rows and the last
@@ -136,7 +145,7 @@ def emit(nodes, depth_of, width, a, out):
                 print(f"{indent}       ... {hidden} more", file=out)
 
         if node["children"]:
-            print(f"{head}condition holds {shown}  descend".replace("  (", " ("), file=out)
+            print(f"{head}condition holds{cond[1] if cond else ''}  descend", file=out)
             emit(node["children"], depth_of, width, a, out)
             if marker == "*":
                 # Logs written before the marker "-": a stalled line search left a "*" row with step 0
@@ -151,8 +160,13 @@ def emit(nodes, depth_of, width, a, out):
             event = "- coarse discarded, gradient step"
         elif marker == "*":
             event = "* coarse step"               # log without the rows of the coarser levels
-        elif r is not None:
-            event = f"condition fails {shown}{failed_test(row, r, a.kappa, a.eps)}, gradient step"
+        elif cond is not None and row.get("cond") == "ok":
+            event = f"condition holds{cond[1]} (descent not in this log), gradient step"
+        elif cond is not None:
+            r, text, failed = cond
+            if not failed and "cond" not in row and r is not None:
+                failed = failed_test(row, r, a.kappa, a.eps)
+            event = f"condition fails{text}{': ' + failed if failed else ''}, gradient step"
         else:
             event = "gradient step"
         print(f"{head + event + '  ':<{width}}{numbers(row)}".rstrip(), file=out)
