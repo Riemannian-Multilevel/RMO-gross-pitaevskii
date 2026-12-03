@@ -5,8 +5,7 @@
 #include <rmo/ropt/residual.h>
 #include <rmo/ropt/manifold.h>
 #include <rmo/ropt/transport.h>
-
-#include <deal.II/base/timer.h>
+#include <rmo/ropt/timing.h>
 
 #include <concepts>
 
@@ -86,39 +85,27 @@ public:
         // TODO: Underlying state of T_fine assumed to match x (OracleBase::update -> GrossPitaevskiiSystem::update)
 
         // Compute base point for coarse model
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] coarse: point transfer\n";
-#endif
         point_transfer.restriction(m_state.x, m_state.y);
         AssertDimension(m_state.y.size(), n_coarse);
 
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] coarse: assemble matrix\n";
-#endif
+        // Assemble the coarse problem at y
         T_coarse.update(m_state.y);
 
         // Compute fine (F or M)-gradient
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] coarse: " << T_fine.id() << "-fine gradient\n";
-#endif
         // tolerance from the residual of the fine objective
-        T_fine.gradient(m_state.x, m_state.x_grad);
+        timed(LevelTiming::model_fine, [&] { T_fine.gradient(m_state.x, m_state.x_grad); });
 
         AssertDimension(m_state.x_grad.size(), n_fine);
 
         // Compute restricted (F or M)-gradient
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] coarse: M-vector restriction\n";
-#endif
         vector_transport.vector_restriction(m_state.y, m_state.x, m_state.x_grad, m_state.x_grad_restr);
         AssertDimension(m_state.x_grad_restr.size(), n_coarse);
 
         // Compute coarse (F or M)-gradient
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] coarse: " << T_coarse.id() << "-coarse gradient\n";
-#endif
         // tolerance from the norm of the restricted gradient (see update_model() comment)
-        T_coarse.gradient(m_state.y, m_state.y_grad, T_coarse.metric().norm(m_state.x_grad_restr));
+        timed(LevelTiming::model_coarse, [&] {
+            T_coarse.gradient(m_state.y, m_state.y_grad, T_coarse.metric().norm(m_state.x_grad_restr));
+        });
         AssertDimension(m_state.y_grad.size(), n_coarse);
 
         // Compute correction term
@@ -129,7 +116,12 @@ public:
     //! Metric of the coarse model, i.e. of the coarse tilt oracle
     const MetricBase& metric() const { return T_coarse.metric(); }
 
-    void set_timer(const dealii::Timer& timer_new) const { timer = timer_new; }
+    //! Measures the gradients of update_model() as the sections model_fine and model_coarse of @p level
+    void set_timing(LevelTiming& timing, unsigned level)
+    {
+        m_timing       = &timing;
+        m_timing_level = level;
+    }
     const CoarseState& get_state() const { return m_state; }
 
     const OracleBase& fine() const { return T_fine; }  // fine tilt oracle
@@ -154,8 +146,21 @@ protected:
     // Coarse model parameters
     CoarseState m_state;
 
-    // Benchmarking
-    mutable dealii::Timer timer;
+    // Benchmarking (set_timing())
+    LevelTiming* m_timing       = nullptr;
+    unsigned     m_timing_level = 0;
+
+private:
+    template <typename F>
+    void timed(LevelTiming::Section section, F&& f)
+    {
+        if (m_timing != nullptr) {
+            m_timing->timed(m_timing_level, section, std::forward<F>(f));
+        }
+        else {
+            f();
+        }
+    }
 };
 
 

@@ -21,6 +21,7 @@
 #include <rmo/ropt/oracle.h>
 #include <rmo/ropt/residual.h>
 #include <rmo/ropt/descent.h>
+#include <rmo/ropt/timing.h>
 
 
 /**
@@ -143,9 +144,6 @@ CycleInfo cycle_smooth(Oracle& O_fine, const ManifoldBase& manifold,
 
     // Update point (fixed step or line search)
     if (options_gd.line_search) {
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] " << "fine: line search" << std::endl;
-#endif
         double Ex = O_fine.value(x);
 
         // Runs O_fine.update(x)
@@ -157,14 +155,7 @@ CycleInfo cycle_smooth(Oracle& O_fine, const ManifoldBase& manifold,
         }
     }
     else {
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] " << "fine: retraction" << std::endl;
-#endif
         manifold.retract(eta, x, options_gd.step_size);   // update y
-
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] " << "fine: assembly" << std::endl;
-#endif
         O_fine.update(x);
     }
 
@@ -218,6 +209,7 @@ public:
 
     void cycle(Vector<double>& x) override
     {
+        const auto t_total = m_timing.scope(0, LevelTiming::total);
         timer.restart();
         if (m_observer != nullptr) {
             m_observer->begin_level(0);
@@ -235,7 +227,9 @@ public:
         info.iter   = 0;
 
         // Residual at x, passed to the next gradient (inner tolerance)
-        double residual = cycle_eval(O_fine, R_fine, x, m_observer, info).first;
+        double residual = m_timing.timed(0, LevelTiming::eval, [&] {
+            return cycle_eval(O_fine, R_fine, x, m_observer, info);
+        }).first;
         x_hist.clear();
         if (m_keep_history) {
             x_hist.emplace_back(x);
@@ -248,12 +242,11 @@ public:
         // Execute gradient descent iterations
         for (unsigned i = 1; i <= options_gd.max_iter; i++) {
             // Update gradient
-#ifdef CPU_TIME
-            std::cerr << "[" << timer.cpu_time() << "] fine: A-gradient\n";
-#endif
             AssertResidualAt(R_fine, x, residual);
 
-            auto info_grad = O_fine.gradient(x, x_grad, residual);
+            auto info_grad = m_timing.timed(0, LevelTiming::gradient, [&] {
+                return O_fine.gradient(x, x_grad, residual);
+            });
             dk  = x_grad;
             dk *= -1.0;
 
@@ -262,13 +255,17 @@ public:
 
             // Evaluate directional derivative in A-norm
             // -> runs OracleBase::update()
-            CycleInfo info = cycle_smooth(O_fine, manifold, x, dk, dir_deriv, timer, options_gd);
+            CycleInfo info = m_timing.timed(0, LevelTiming::step, [&] {
+                return cycle_smooth(O_fine, manifold, x, dk, dir_deriv, timer, options_gd);
+            });
             info.iter      = i;
             info.coarse    = CoarseStep::NONE;
             info.lac_iter  = info_grad.num_iter;
             info.level     = 0;
 
-            residual = cycle_eval(O_fine, R_fine, x, m_observer, info).first;
+            residual = m_timing.timed(0, LevelTiming::eval, [&] {
+                return cycle_eval(O_fine, R_fine, x, m_observer, info);
+            }).first;
             if (m_keep_history) {
                 x_hist.emplace_back(x);
             }
@@ -302,8 +299,12 @@ public:
     const auto& history() const { return x_hist; }
     void keep_history(bool keep) { m_keep_history = keep; }
 
+    //! CPU time per section, on level 0
+    const LevelTiming& timing() const { return m_timing; }
+
 private:
     dealii::Timer timer;
+    LevelTiming   m_timing;
 
     OracleBase& O_fine;
     const ResidualBase& R_fine;

@@ -114,6 +114,9 @@ public:
         std::cerr << "level: " << level << std::endl;
         //AssertIndexRange(level - min_level, max_level - min_level + 1);
 
+        // CPU time of this cycle, including the cycles on the coarser levels
+        const auto t_total = m_timing.scope(level, LevelTiming::total);
+
         // Clear and start the clock on finest level
         if (level_idx == level_indices.size() - 1) {
             timer.restart();
@@ -147,7 +150,7 @@ public:
             info.elapsed   = timer.cpu_time();
 
             // Residual at x, passed to the next gradient (inner tolerance)
-            double residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
+            double residual = m_timing.timed(level, LevelTiming::eval, [&] { return cycle_eval(O_level, R_level, x, m_observer, info); }).first;
 
             // Plot history of iterates if the coarsest level is the only level
             if (level_indices.size() == 1 && m_keep_history) {
@@ -159,7 +162,9 @@ public:
             for (unsigned i = 1; i <= options_descent_mg[level].max_iter; i++) {
                 AssertResidualAt(R_level, x, residual);
 
-                auto info_grad = O_level.gradient(x, x_grad, residual);
+                auto info_grad = m_timing.timed(level, LevelTiming::gradient, [&] {
+                    return O_level.gradient(x, x_grad, residual);
+                });
                 dk  = x_grad;
                 dk *= -1.0;
 
@@ -168,14 +173,16 @@ public:
 
                 // Pass level manifold into cycle_smooth()
                 // -> runs O_level.update(x)
-                CycleInfo info = cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv,
-                    timer, options_descent_mg[level]);
+                CycleInfo info = m_timing.timed(level, LevelTiming::step, [&] {
+                    return cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv, timer,
+                                        options_descent_mg[level]);
+                });
                 info.iter      = i;
                 info.coarse    = CoarseStep::NONE;
                 info.lac_iter  = info_grad.num_iter;
                 info.level     = level;
 
-                residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
+                residual = m_timing.timed(level, LevelTiming::eval, [&] { return cycle_eval(O_level, R_level, x, m_observer, info); }).first;
 
                 if (level_indices.size() == 1 && m_keep_history) {
                     x_hist.emplace_back(x);
@@ -220,6 +227,7 @@ public:
         TiltCoarseOracleType qk_m(qk_base, options_solver_mg[coarse_level]);
         // Residual of the coarse model (reported on the coarse level; value passed to qk.gradient())
         CoarseResidualType rk(qk_base, *m_objective_mg[coarse_level]);
+        qk_base.set_timing(m_timing, level);
 
         // T_level.update(x) is implied by O_level.update(x) above (shared functional)
 
@@ -236,7 +244,7 @@ public:
         info.elapsed   = timer.cpu_time();
 
         // Residual at x, passed to the next fine-step gradient (inner tolerance)
-        double residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
+        double residual = m_timing.timed(level, LevelTiming::eval, [&] { return cycle_eval(O_level, R_level, x, m_observer, info); }).first;
 
         // Plot history of iterates on finest level
         if (level_idx == level_indices.size() - 1) {
@@ -264,13 +272,14 @@ public:
                 // Update coarse model for current level estimate x
                 // -> runs T_coarse.update(y) <-> m_objective_mg[level-1]->update(y)
                 // TODO: fixed (absolute) tolerance for the model gradients, see CoarseOracleBase::update_model()
-                qk_base.update_model(x);
-                last_coarse_check = i;
-
                 // Compute coarse condition (in the configured norm, or the oracle's metric by default)
-                const auto& state  = qk_base.get_state();
-                double norm_level  = cond_norm(level,        T_level,  state.x_grad);
-                double norm_coarse = cond_norm(coarse_level, T_coarse, state.x_grad_restr);
+                const auto [norm_level, norm_coarse] = m_timing.timed(level, LevelTiming::model, [&] {
+                    qk_base.update_model(x);
+                    return std::pair(cond_norm(level,        T_level,  qk_base.get_state().x_grad),
+                                     cond_norm(coarse_level, T_coarse, qk_base.get_state().x_grad_restr));
+                });
+                last_coarse_check = i;
+                const auto& state = qk_base.get_state();
 
                 cond_grad_norm       = norm_level;
                 cond_grad_restr_norm = norm_coarse;
@@ -301,15 +310,11 @@ public:
                     this->template cycle<TiltOracleType, TiltCoarseOracleType, CoarseModelType, CoarseResidualType>(
                         qk, qk_m, rk, zk, coarse_level_idx, std::cerr);
 
-#ifdef CPU_TIME
-                    std::cerr << "[" << timer.cpu_time() << "] coarse: inverse retraction\n";
-#endif
-                    m_manifold_mg[coarse_level]->retract_inv(zk, state.y);
-
-#ifdef CPU_TIME
-                    std::cerr << "[" << timer.cpu_time() << "] coarse: vector prolongation\n";
-#endif
-                    m_vector_transport_mg[level]->vector_prolongation(state.x, state.y, zk, dk);
+                    // Coarse correction as a tangent vector at x
+                    m_timing.timed(level, LevelTiming::transfer, [&] {
+                        m_manifold_mg[coarse_level]->retract_inv(zk, state.y);
+                        m_vector_transport_mg[level]->vector_prolongation(state.x, state.y, zk, dk);
+                    });
 
                     // Fallback to gradient descent in case of ascend direction
                     // TODO: skip coarse steps for remainder of the cycle?
@@ -326,8 +331,10 @@ public:
 
                     // Pass fine_manifold into cycle_smooth
                     // -> runs O_level.update(x)
-                    CycleInfo info = cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv,
-                        timer, options_descent_mg[level]);
+                    CycleInfo info = m_timing.timed(level, LevelTiming::step, [&] {
+                        return cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv, timer,
+                                            options_descent_mg[level]);
+                    });
 
                     // Avoid a stalling line search where the solution x does not change.
                     // Instead of terminating the entire cycle when a coarse direction caused a stall (`break`),
@@ -349,7 +356,7 @@ public:
                     info.grad_restr_norm = cond_grad_restr_norm;
                     info.cond            = cond;
 
-                    residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
+                    residual = m_timing.timed(level, LevelTiming::eval, [&] { return cycle_eval(O_level, R_level, x, m_observer, info); }).first;
 
                     // Plot history of iterates on finest level
                     if (level_idx == level_indices.size() - 1 && m_keep_history) {
@@ -370,7 +377,9 @@ fine_step:
                 AssertResidualAt(R_level, x, residual);
 
                 // Update gradient
-                auto info_grad = O_level.gradient(x, x_grad, residual);
+                auto info_grad = m_timing.timed(level, LevelTiming::gradient, [&] {
+                    return O_level.gradient(x, x_grad, residual);
+                });
                 dk  = x_grad;
                 dk *= -1.0;
 
@@ -380,8 +389,10 @@ fine_step:
 
                 // Pass fine_manifold into cycle_smooth
                 // -> runs O_fine.update(x)
-                CycleInfo info = cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv,
-                    timer, options_descent_mg[level]);
+                CycleInfo info = m_timing.timed(level, LevelTiming::step, [&] {
+                    return cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv, timer,
+                                        options_descent_mg[level]);
+                });
                 info.iter      = i;
                 info.coarse    = coarse_step;
                 info.lac_iter  = info_grad.num_iter;
@@ -391,7 +402,7 @@ fine_step:
                 info.grad_restr_norm = cond_grad_restr_norm;
                 info.cond            = cond;
 
-                residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
+                residual = m_timing.timed(level, LevelTiming::eval, [&] { return cycle_eval(O_level, R_level, x, m_observer, info); }).first;
 
                 // Plot history of iterates
                 if (level_idx == level_indices.size() - 1 && m_keep_history) {
@@ -435,6 +446,9 @@ fine_step:
     const auto& history() const { return x_hist; }
     void keep_history(bool keep) { m_keep_history = keep; }
 
+    //! CPU time per level and section, summed over all calls of cycle()
+    const LevelTiming& timing() const { return m_timing; }
+
 private:
     double cond_norm(unsigned level, const OracleBase& T, const Vector<double>& v) const
     {
@@ -443,6 +457,7 @@ private:
     }
 
     mutable dealii::Timer timer;
+    LevelTiming           m_timing;
     unsigned min_level, max_level;
     std::vector<unsigned> level_indices;
 

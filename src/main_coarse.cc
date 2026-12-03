@@ -151,6 +151,8 @@ public:
 
         std::cerr << "# Statistics per level\n";
         statistics.write(std::cerr);
+        std::cerr << "# CPU time per level and section [s]\n";
+        solver->timing().write(std::cerr);
     }
 
     const auto& history() const { return solver->history(); }
@@ -315,6 +317,8 @@ public:
 
         std::cerr << "# Statistics per level\n";
         statistics.write(std::cerr);
+        std::cerr << "# CPU time per level and section [s]\n";
+        fas_solver->timing().write(std::cerr);
     }
 
     unsigned n_dofs() const { return builders_mg[max_level]->n_dofs(); }
