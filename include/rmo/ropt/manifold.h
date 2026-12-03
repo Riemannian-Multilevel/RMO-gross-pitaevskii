@@ -47,9 +47,9 @@ public:
     virtual void retract_inv_diff(const Vector<double>& x, const Vector<double>& zeta,
         const Vector<double>& u, Vector<double>& output) const = 0;
 
-    //! Adjoint of retract_inv_diff() in the metric of the manifold
-    virtual void retract_inv_diff_adjoint(const Vector<double>& x, const Vector<double>& zeta,
-        const Vector<double>& u, Vector<double>& output) const = 0;
+    //! Transpose of retract_inv_diff(): \f$ \mathrm{D} R_x^{-1}(\zeta)[u]^\top v = u^\top \mathrm{output} \f$
+    virtual void retract_inv_diff_transpose(const Vector<double>& x, const Vector<double>& zeta,
+        const Vector<double>& v, Vector<double>& output) const = 0;
 };
 
 } // namespace rmo

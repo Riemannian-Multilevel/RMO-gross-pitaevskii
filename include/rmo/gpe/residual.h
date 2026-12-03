@@ -73,6 +73,26 @@ Vector<double> eigen_residual(const MatrixType& A, const MatrixType& M, const Ve
     return r;
 }
 
+/**
+ * @brief Residual of the coarse model \f$ E(x) - \langle w, R_y^{-1}(x) \rangle_G \f$: eigen_residual() with the
+ * tilt \f$ g = \mathrm{D}R_y^{-1}(x)^\top G w \f$ (ellipsoid::retract_inv_diff_by_norm_transpose()), the Euclidean
+ * gradient of the correction term.
+ *
+ * @param metric The metric \f$ G \f$ of the correction term.
+ */
+template <typename MatrixType>
+Vector<double> coarse_eigen_residual(const MatrixType& A, const MatrixType& M, const MetricBase& metric,
+                                     const Vector<double>& y, const Vector<double>& w, const Vector<double>& x)
+{
+    Vector<double> Gw(x.size());
+    metric.apply(Gw, w);
+
+    Vector<double> grad_tilt(x.size());
+    ellipsoid::retract_inv_diff_by_norm_transpose(M, y, x, Gw, grad_tilt);
+
+    return eigen_residual(A, M, x, grad_tilt);
+}
+
 } // namespace kernels
 
 
@@ -109,9 +129,8 @@ private:
 
 
 /**
- * @brief M-norm of the residual of the tilted coarse problem, kernels::eigen_residual() with the tilt
- * \f$ g = G u \f$, where \f$ u = \mathrm{D}R_y^{-1}(x)^* w \f$ (ellipsoid::retract_inv_diff_by_norm_adjoint()) and
- * \f$ G \f$ is the metric of the coarse model.
+ * @brief M-norm of the residual of the tilted coarse problem, kernels::coarse_eigen_residual() with the state
+ * \f$ (y, w) \f$ and the metric \f$ G \f$ of the coarse model.
  */
 template <typename System>
 class GrossPitaevskiiCoarseResidual : public ResidualBase
@@ -142,16 +161,7 @@ private:
         const Operator& M = m_func.get_M();
         const Operator& A = m_func.get_A();
 
-        // 1. Compute the pullback of the tilt (u)
-        Vector<double> u(x.size());
-        ellipsoid::retract_inv_diff_by_norm_adjoint(M, state.y, x, state.w, u);
-
-        // Tilt in the metric of the coarse correction term (depends on the coarse model)
-        Vector<double> grad_tilt(x.size());
-        m_model.metric().apply(grad_tilt, u);
-
-        // 2. Residual of the tilted problem: r = (Ax - grad_tilt) - lambda_tilde * Mx
-        return kernels::eigen_residual(A, M, x, grad_tilt);
+        return kernels::coarse_eigen_residual(A, M, m_model.metric(), state.y, state.w, x);
     }
 
     const CoarseOracleBase& m_model;

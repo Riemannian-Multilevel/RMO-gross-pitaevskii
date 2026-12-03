@@ -149,25 +149,30 @@ void retract_inv_diff_by_norm(const MatrixType& M,
     dst /= beta;
 }
 
-// TODO: verify adjoint property
 /**
- * @brief M-adjoint of retract_inv_diff_by_norm(), taken as that differential with \f$ x \f$ and \f$ \zeta \f$
- * swapped (not yet verified, see the TODO).
+ * @brief Transpose of retract_inv_diff_by_norm(): \f$ \mathrm{D} R_x^{-1}(\zeta)[u]^\top v = u^\top \mathrm{dst} \f$,
+ * \f[ \mathrm{dst} = \frac{1}{x^\top M \zeta} \Big( v - \frac{\zeta^\top v}{x^\top M \zeta} \, M x \Big) \f]
+ *
+ * For \f$ v = G w \f$ this is the Euclidean gradient of \f$ \zeta \mapsto \langle w, R_x^{-1}(\zeta) \rangle_G \f$.
+ * The adjoints in the M- and the energy-adaptive metric are metric::mass::retract_inv_diff_by_norm_adjoint() and
+ * metric::energy::retract_inv_diff_by_norm_adjoint().
  */
 template <typename MatrixType>
-void retract_inv_diff_by_norm_adjoint(const MatrixType& M,
-                                      const Vector<double>& x,
-                                      const Vector<double>& zeta,
-                                      const Vector<double>& u,
-                                      Vector<double>& dst)
+void retract_inv_diff_by_norm_transpose(const MatrixType& M,
+                                        const Vector<double>& x,
+                                        const Vector<double>& zeta,
+                                        const Vector<double>& v,
+                                        Vector<double>& dst)
 {
-    retract_inv_diff_by_norm(M, zeta, x, u, dst);
-}
+    Vector<double> Mx(x.size());
+    M.vmult(Mx, x);
 
-// TODO: Adjoint for A-metric
-inline void retract_inv_diff_by_norm_adjoint()
-{
-    throw dealii::ExcNotImplemented("retract_inv_diff_by_norm_adjoint");
+    const double beta = zeta * Mx;
+    AssertThrow(std::abs(beta) > 0, dealii::ExcMessage("phi^T M zeta must be non-zero"));
+
+    dst = v;
+    dst.add(-(zeta * v) / beta, Mx);
+    dst /= beta;
 }
 
 /**
@@ -292,10 +297,10 @@ public:
         ellipsoid::retract_inv_diff_by_norm(M, x, zeta, u, output);
     }
 
-    void retract_inv_diff_adjoint(const Vector<double>& x, const Vector<double>& zeta, const Vector<double>& u,
-                                  Vector<double>& output) const override
+    void retract_inv_diff_transpose(const Vector<double>& x, const Vector<double>& zeta, const Vector<double>& v,
+                                    Vector<double>& output) const override
     {
-        ellipsoid::retract_inv_diff_by_norm_adjoint(M, x, zeta, u, output);
+        ellipsoid::retract_inv_diff_by_norm_transpose(M, x, zeta, v, output);
     }
 
     // Accessors

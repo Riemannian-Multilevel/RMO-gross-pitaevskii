@@ -125,7 +125,7 @@ double coarse_mass_dir_deriv(const Vector<double>& zeta,
 
     // Adjoint pullback of the correction vector w: u = (D_invRet_phi)^*[w]
     Vector<double> u(zeta.size());
-    ellipsoid::retract_inv_diff_by_norm_adjoint(M, phi, zeta, w, u);
+    metric::mass::retract_inv_diff_by_norm_adjoint(M, phi, zeta, w, u);
 
     Vector<double> Mu(zeta.size());
     M.vmult(Mu, u);
@@ -151,19 +151,13 @@ double coarse_frobenius_dir_deriv(const Vector<double>& zeta,
     Vector<double> Az(n_dofs);
     A.vmult(Az, zeta);
 
-    Vector<double> M_zeta(n_dofs);
-    M.vmult(M_zeta, zeta);
-    const double phi_M_zeta = phi * M_zeta;
-    const double w_zeta = w * zeta;
-
     // Differential of the Frobenius tilt
     // D T(zeta)[z] = (w^T z) / (phi^T M zeta) - (w^T zeta * phi^T M z) / (phi^T M zeta)^2
-    Vector<double> M_phi(n_dofs);
-    M.vmult(M_phi, phi);
+    Vector<double> grad_tilt(n_dofs);
+    metric::frobenius::retract_inv_diff_by_norm_adjoint(M, phi, zeta, w, grad_tilt);
 
     Vector<double> grad(Az);
-    grad.add(-1.0 / phi_M_zeta, w);
-    grad.add(w_zeta / (phi_M_zeta * phi_M_zeta), M_phi);
+    grad.add(-1.0, grad_tilt);
 
     // Natural pairing with the tangent vector z
     return grad * z;
@@ -189,7 +183,7 @@ void coarse_mass_grad(const MatrixType& M,
     M_inv.vmult(dst, Az);
 
     Vector<double> invRet(zeta.size());
-    ellipsoid::retract_inv_diff_by_norm_adjoint(M, phi, zeta, w, invRet);
+    metric::mass::retract_inv_diff_by_norm_adjoint(M, phi, zeta, w, invRet);
 
     dst.add(-1.0, invRet);
 }
@@ -205,7 +199,7 @@ void coarse_mass_grad_energy_adaptive(const MatrixType& M, const InverseMatrixTy
                                       Vector<double>& dst)
 {
     Vector<double> invRet(zeta.size());
-    ellipsoid::retract_inv_diff_by_norm_adjoint(M, phi, zeta, w, invRet);
+    metric::mass::retract_inv_diff_by_norm_adjoint(M, phi, zeta, w, invRet);
     M.vmult(dst, invRet);
 
     Vector<double> invAz(zeta.size());
@@ -227,34 +221,20 @@ void coarse_frobenius_grad(const MatrixType& M, const MatrixType& A,
 {
     // phi represents \psi_k, zeta represents \zeta
 
-    // 1. Compute M_H * \zeta
-    Vector<double> Mzeta(zeta.size());
-    M.vmult(Mzeta, zeta);
+    // 1. Gradient of the tilt: (1 / \beta) (w_{k,e} - (\zeta^\top w_{k,e} / \beta) M_H \psi_k),
+    //    with \beta = \psi_k^\top M_H \zeta
+    Vector<double> grad_tilt(zeta.size());
+    metric::frobenius::retract_inv_diff_by_norm_adjoint(M, phi, zeta, w, grad_tilt);
 
-    // 2. Compute \beta = \psi_k^\top M_H \zeta
-    const double beta = phi * Mzeta;
-    AssertThrow(std::abs(beta) > ZERO_ROUNDOFF, dealii::ExcMessage("phi^T M zeta must be non-zero"));
-
-    // 3. Compute M_H * \psi_k
-    Vector<double> Mphi(zeta.size());
-    M.vmult(Mphi, phi);
-
-    // 4. Compute scalar \zeta^\top w_{k,e}
-    const double zeta_w = zeta * w;
-
-    // 5. Construct the inner vector: w_{k,e} - (\zeta^\top w_{k,e} / \beta) M_H \psi_k
-    Vector<double> inner(w);
-    inner.add(-zeta_w / beta, Mphi);
-
-    // 6. Compute A_\zeta \zeta
+    // 2. Compute A_\zeta \zeta
     Vector<double> Azeta(zeta.size());
     A.vmult(Azeta, zeta);
 
-    // 7. Assemble the pre-projection vector: u = A_\zeta \zeta - (1 / \beta) * inner
+    // 3. Assemble the pre-projection vector: u = A_\zeta \zeta - grad_tilt
     Vector<double> u(Azeta);
-    u.add(-1.0 / beta, inner);
+    u.add(-1.0, grad_tilt);
 
-    // 8. Project onto the tangent space using the Frobenius metric
+    // 4. Project onto the tangent space using the Frobenius metric
     metric::frobenius::project_onto_tangent_space(zeta, M, u, dst);
 }
 
