@@ -120,12 +120,20 @@ inline po::options_description descent_cli_options() {
     d.add_options()
         ("max-iter", po::value<int>()->default_value(25),
             "maximum number of iterations")
+        ("max-coarse-iter", po::value<int>()->default_value(4),
+            "maximum number of iterations on coarse levels")
         ("tol-residual", po::value<double>()->default_value(1e-4),
             "tolerance for M-residual")
+        ("tol-coarse-residual", po::value<double>()->default_value(0.0),
+            "absolute tolerance for the residual on coarse levels (0: off)")
         ("step-size", po::value<double>()->default_value(1.0),
             "step size for RGD")
+        ("coarse-step-size", po::value<double>(),
+            "step size for RGD on coarse levels (default: --step-size)")
         ("line-search", po::value<bool>()->default_value(false)->implicit_value(true),
             "use armijo line search")
+        ("coarse-line-search", po::value<bool>()->implicit_value(true),
+            "use armijo line search on coarse levels (default: --line-search)")
         ("ls-max-iter", po::value<int>()->default_value(3),
             "maximum number of iterations for line search")
         ("ls-alpha", po::value<double>()->default_value(1.0),
@@ -149,6 +157,19 @@ inline void apply_descent_options(const po::variables_map& vm, DescentOptions& o
     options_rgd.ls.beta      = vm["ls-beta"].as<double>();
     options_rgd.ls.sigma     = vm["ls-sigma"].as<double>();
     options_rgd.ls.min       = vm["ls-min"].as<double>();
+}
+
+// Expects options_rgd_coarse to hold the fine options: the line search and the step size keep the fine
+// value unless the coarse option is given
+inline void apply_coarse_descent_options(const po::variables_map& vm, DescentOptions& options_rgd_coarse) {
+    options_rgd_coarse.tol_residual = vm["tol-coarse-residual"].as<double>();
+    options_rgd_coarse.max_iter     = vm["max-coarse-iter"].as<int>();
+    if (vm.count("coarse-line-search")) {
+        options_rgd_coarse.line_search = vm["coarse-line-search"].as<bool>();
+    }
+    if (vm.count("coarse-step-size")) {
+        options_rgd_coarse.step_size = vm["coarse-step-size"].as<double>();
+    }
 }
 
 
@@ -199,9 +220,7 @@ inline po::options_description fas_cli_options()
         ("eps", po::value<double>()->default_value(2e-8),
             "minimum norm of restricted gradient")
         ("coarse-every", po::value<unsigned>()->default_value(2),
-            "minimum number of fine steps before coarse step is taken");
-        // ("coarse-energy-adaptive", po::value<bool>()->default_value(false)->implicit_value(true),
-        //     "solve coarse model with energy-adaptive gradient")
+            "minimum number of fine steps before coarse step is taken (0: coarse steps may follow each other)");
     return d;
 }
 

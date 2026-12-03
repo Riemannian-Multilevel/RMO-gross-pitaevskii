@@ -71,6 +71,9 @@ def parse_args():
     p.add_argument("--boundary", default="dirichlet")
     p.add_argument("--potential", default="optical_lattice", help="also the ending of the file names")
     p.add_argument("--line-search", default=1, type=int, choices=[0, 1])
+    p.add_argument("--coarse-line-search", type=int, choices=[0, 1], help="default: as --line-search")
+    p.add_argument("--max-coarse-iter", default="4", help="--max-coarse-iter of the multilevel runs")
+    p.add_argument("--tol-coarse-residual", default="0")
     p.add_argument("--simple-table", default=1, type=int, choices=[0, 1])
     p.add_argument("--plot-args", default="", help="options of plot_convergence.py, e.g. --plot-args='--format tex'")
     a = p.parse_args()
@@ -119,6 +122,9 @@ def runs(a, binary):
         common.append("--line-search")
     if a.simple_table:
         common.append("--simple-table")
+    coarse = ["--max-coarse-iter", a.max_coarse_iter, "--tol-coarse-residual", a.tol_coarse_residual]
+    if a.coarse_line_search is not None:
+        coarse += ["--coarse-line-search", a.coarse_line_search]
     L = a.top_level
 
     for beta, iters in zip(a.beta_range, a.iter_range):
@@ -133,7 +139,7 @@ def runs(a, binary):
             for metric in a.metrics:
                 for transport in a.transports:
                     yield (f"ml_{metric}_{transport}_b{beta}_l{L}_depth{depth}_{a.potential}.org",
-                           common + ["--kappa", a.kappa, "--eps", a.eps, "--multilevel", levels,
+                           common + coarse + ["--kappa", a.kappa, "--eps", a.eps, "--multilevel", levels,
                                      "--max-iter", iters, "--tol-residual", a.tol_res, "--beta", beta,
                                      "--metric", METRICS[metric], "--transport", transport_option(metric, transport)])
 

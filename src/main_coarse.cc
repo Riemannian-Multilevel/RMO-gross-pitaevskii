@@ -355,6 +355,7 @@ struct ProgramOptions
 {
     GPE_Options        gpe;
     DescentOptions     descent;
+    DescentOptions     descent_coarse;
     SolverOptions      solver;
     MG_Options         mg;
     FAS_Options        fas;
@@ -452,6 +453,9 @@ int main(int argc, char* argv[])
 
         apply_gpe_options(vm, opts.gpe);
         apply_descent_options(vm, opts.descent);
+        opts.descent_coarse = opts.descent;
+        apply_coarse_descent_options(vm, opts.descent_coarse);
+
         apply_mg_options(vm, opts.mg);
         apply_inner_options(vm, opts.solver);
         apply_fas_options(vm, opts.fas);
