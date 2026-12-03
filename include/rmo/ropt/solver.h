@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <iostream>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -39,13 +40,34 @@ enum class CycleStatus {
     ERROR
 };
 
+// Coarse correction of an iterate
+// NONE:      no coarse step was attempted
+// TAKEN:     the step came from a coarse correction
+// DISCARDED: the coarse direction was rejected (no descent direction, or no step size found by the line
+//            search) and replaced by a gradient step
+enum class CoarseStep {
+    NONE,
+    TAKEN,
+    DISCARDED
+};
+
+//! Table cell of a coarse step marker (found by the table observers through ADL)
+inline std::string_view table_cell(CoarseStep s)
+{
+    switch (s) {
+        case CoarseStep::TAKEN:     return "*";
+        case CoarseStep::DISCARDED: return "-";
+        default:                    return "";
+    }
+}
+
 //! One evaluated iterate of a (multilevel) descent method. The described fields are reported by
 //! every solver; unset optional fields are not reported.
 struct CycleInfo
 {
     unsigned iter      = 0;
     unsigned level     = 0;
-    bool     coarse    = false;  // step came from a coarse correction
+    CoarseStep coarse  = CoarseStep::NONE;
     unsigned lac_iter  = 0;
     double   residual  = 0.0;
     double   energy    = 0.0;
@@ -182,7 +204,7 @@ public:
         // Evaluate starting value
         CycleInfo info;
         info.level  = 0;
-        info.coarse = false;
+        info.coarse = CoarseStep::NONE;
         info.iter   = 0;
 
         // Residual at x, passed to the next gradient (inner tolerance)
@@ -215,7 +237,7 @@ public:
             // -> runs OracleBase::update()
             CycleInfo info = cycle_smooth(O_fine, manifold, x, dk, dir_deriv, timer, options_gd);
             info.iter      = i;
-            info.coarse    = false;
+            info.coarse    = CoarseStep::NONE;
             info.lac_iter  = info_grad.num_iter;
             info.level     = 0;
 

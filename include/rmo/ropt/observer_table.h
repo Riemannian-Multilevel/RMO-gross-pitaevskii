@@ -105,6 +105,9 @@ private:
         else if constexpr (std::is_same_v<T, bool>) {
             return value ? "*" : "";
         }
+        else if constexpr (requires { table_cell(value); }) {
+            return std::string(table_cell(value));   // marker types, e.g. CoarseStep
+        }
         else if constexpr (std::is_floating_point_v<T>) {
             return fmt::format("{:.{}e}", value, m_precision(name));
         }
@@ -183,6 +186,10 @@ private:
         }
         else if constexpr (std::is_same_v<T, bool>) {
             table.add_value(name, value ? "*" : " ");
+        }
+        else if constexpr (requires { table_cell(value); }) {
+            const std::string marker(table_cell(value));   // marker types, e.g. CoarseStep
+            table.add_value(name, marker.empty() ? " " : marker);
         }
         else if constexpr (std::is_floating_point_v<T>) {
             table.add_value<double>(name, value);

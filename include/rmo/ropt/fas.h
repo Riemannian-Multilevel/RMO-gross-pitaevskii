@@ -140,7 +140,7 @@ public:
             // Evaluate starting value
             CycleInfo info;
             info.iter      = 0;
-            info.coarse    = false;
+            info.coarse    = CoarseStep::NONE;
             info.lac_iter  = 0;
             info.level     = level;
             info.step      = 0.0;   // no step taken yet
@@ -171,7 +171,7 @@ public:
                 CycleInfo info = cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv,
                     timer, options_descent_mg[level]);
                 info.iter      = i;
-                info.coarse    = false;
+                info.coarse    = CoarseStep::NONE;
                 info.lac_iter  = info_grad.num_iter;
                 info.level     = level;
 
@@ -229,7 +229,7 @@ public:
         // Evaluate starting value (finer levels)
         CycleInfo info;
         info.iter      = 0;
-        info.coarse    = false;
+        info.coarse    = CoarseStep::NONE;
         info.lac_iter  = 0;
         info.level     = level;
         info.step      = 0.0;   // no step taken yet
@@ -260,6 +260,8 @@ public:
             // Coarse-condition norms for this step; left at 0 when the condition is not evaluated
             double cond_grad_norm       = 0.0;
             double cond_grad_restr_norm = 0.0;
+            // Marker of this step; DISCARDED if a coarse direction is replaced by a gradient step
+            CoarseStep coarse_step = CoarseStep::NONE;
 
             if (check_coarse_cond && (i == 1 || (i - last_coarse_check) > options_fas.coarse_every)) {
                 // Update coarse model for current level estimate x
@@ -310,6 +312,7 @@ public:
                                   << std::setprecision(12) << ")" << std::endl;
                         std::cerr << "falling back to gradient step" << std::endl;
 
+                        coarse_step = CoarseStep::DISCARDED;
                         goto fine_step;
                     }
 
@@ -317,8 +320,20 @@ public:
                     // -> runs O_level.update(x)
                     CycleInfo info = cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv,
                         timer, options_descent_mg[level]);
+
+                    // Avoid a stalling line search where the solution x does not change.
+                    // Instead of terminating the entire cycle when a coarse direction caused a stall (`break`),
+                    // continue with a fine step on this level. No row is reported: x and the residual are
+                    // unchanged, and the line search has restored the oracle at x.
+                    if (info.status == CycleStatus::ERROR) {
+                        std::cerr << "  -> no progress possible (line search stalled)" << std::endl;
+                        std::cerr << "falling back to gradient step" << std::endl;
+
+                        coarse_step = CoarseStep::DISCARDED;
+                        goto fine_step;
+                    }
                     info.iter      = i;
-                    info.coarse    = true;
+                    info.coarse    = CoarseStep::TAKEN;
                     info.lac_iter  = 0;
                     info.level     = level;
                     // coarse condition values
@@ -335,17 +350,6 @@ public:
                     // Residual check, on every level
                     if (residual < options_descent_mg[level].tol_residual) {
                         break;
-                    }
-
-                    // Avoid a stalling line search where the solution x does not change.
-                    // Instead of terminating the entire cycle when a coarse direction caused a stall (`break`),
-                    // continue with a fine step on this level.
-                    if (info.status == CycleStatus::ERROR) {
-                        std::cerr << "  -> no progress possible (line search stalled)" << std::endl;
-                        std::cerr << "falling back to gradient step" << std::endl;
-
-                        // TODO: taking a fine step will reset CycleInfo, so that the coarse marker is lost.
-                        goto fine_step;
                     }
                 }
                 else {
@@ -370,7 +374,7 @@ fine_step:
                 CycleInfo info = cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv,
                     timer, options_descent_mg[level]);
                 info.iter      = i;
-                info.coarse    = false;
+                info.coarse    = coarse_step;
                 info.lac_iter  = info_grad.num_iter;
                 info.level     = level;
                 // coarse condition values
