@@ -173,42 +173,44 @@ public:
     using Operator   = typename Functional::Operator;
     using InverseM   = typename Functional::InverseM;
 
+    // Phases (independent where possible)
+    // 1. Set up fine elements mesh (-> GPE_Options) and corresponding manifold (-> SolverOptions)
+    // 2. Configure descent options (iterations, coarse residual tolerance -> DescentOptions)
+    // 3. Build vector transport operators (-> CoarseModelOptions)
+    // The phases are ordered: the constructor (1), then transfers() (3), then run() (2).
     template <typename Potential>
     MultiLevelExperiment(Potential&& V, const std::vector<unsigned> &levels,
-                         GPE_Options options, FAS_Options options_fas, CoarseModelOptions options_cm,
-                         SolverOptions options_slv, DescentOptions options_gd)
+                         GPE_Options options, SolverOptions options_slv)
     // The level vector approach assumes that
-    // 1. not every level may be populated in the multilevel hierarchy
-    // 2. the exact level is required, since meshes are defined by number of refinements
-    // 3. levels are processed from fine (N) to coarse (n), N > n refinements
+    // A. not every level may be populated in the multilevel hierarchy
+    // B. the exact level is required, since meshes are defined by number of refinements
+    // C. levels are processed from fine (N) to coarse (n), N > n refinements
         : m_levels(levels)
-    // TODO: set min_level, max_level from m_levels in constructor body
-        , min_level(*std::ranges::min_element(levels))
-        , max_level(*std::ranges::max_element(levels))
-        , builders_mg         (min_level, max_level)
-        , objective_mg        (min_level, max_level)
-        , cond_metric_mg      (min_level, max_level)
-        , manifold_mg         (min_level, max_level)
-        , transfer_mg         (min_level, max_level)
-        , point_transfer_mg   (min_level, max_level)
-        , vector_transport_mg (min_level, max_level)
-        , options_descent_mg  (min_level, max_level)
-        , options_solver_mg   (min_level, max_level)
     {
-        // TODO: duplicate effort with min_element, max_element
-        // sort in ascending order, coarse -> fine
         std::ranges::sort(m_levels, std::ranges::less{});
+        min_level = m_levels.front();
+        max_level = m_levels.back();
 
-        // TODO: use AssertThrow or always use the unique_copy
-        Assert(std::ranges::adjacent_find(m_levels) == m_levels.end(),
-            dealii::ExcInternalError("level indices are not unique"));
+        AssertThrow(std::ranges::adjacent_find(m_levels) == m_levels.end(),
+            dealii::ExcMessage("level indices are not unique"));
 
-        // 1. Build Physics and Manifolds for all levels
+        // Set number of levels for multilevel objects
+        {
+            builders_mg        .resize(min_level, max_level);
+            objective_mg       .resize(min_level, max_level);
+            cond_metric_mg     .resize(min_level, max_level);
+            manifold_mg        .resize(min_level, max_level);
+            transfer_mg        .resize(min_level, max_level);
+            point_transfer_mg  .resize(min_level, max_level);
+            vector_transport_mg.resize(min_level, max_level);
+            options_descent_mg .resize(min_level, max_level);
+            options_solver_mg  .resize(min_level, max_level);
+        }
+
+        // Set up mesh and manifolds for all levels
         for (auto l: m_levels) {
             builders_mg[l] = std::make_unique<ModelBuilder<System>>(V, options, l);
-
-            options_descent_mg[l] = options_gd;
-            options_solver_mg [l] = options_slv;
+            options_solver_mg[l] = options_slv;
 
             // Use shared_ptr to safely store objects with reference members
             // (default copy assignment operator for MGLevelObject)
@@ -219,21 +221,10 @@ public:
                 objective_mg[l]->get_M()
             );
         }
+    }
 
-        // 2. Configure looser bounds for coarse grids
-        // TODO: configurable (option.h)
-        for (auto l: m_levels) {
-            if (l == max_level) {  // use global options for finest level
-                continue;
-            }
-            options_descent_mg[l].max_iter = 4;
-            //options_descent_mg[l].line_search = false;
-            // TODO: set options_solver_mg[], options_descent_mg[] per level
-        }
-
-        // 3. Build Transfer/Transport operators bridging each consecutive level
-        // TODO: use set indices to iterate over consecutive levels
-        //for (auto l: level_set) {
+    void transfers(CoarseModelOptions options_cm) {
+        // Build operators bridging each consecutive level
         for (unsigned i = 1; i < m_levels.size(); i++) {  // assumes (strictly) ascending sort order on levels()
 
             unsigned l   = m_levels.at(i);
@@ -257,26 +248,31 @@ public:
             vector_transport_mg[l] = vt;
         }
 
-        // 4. Metric for the coarse condition on each level
+        // Metric for the coarse condition on each level
         for (auto l: m_levels) {
             cond_metric_mg[l] = build_cond_metric(*objective_mg[l], options_cm.ccond_t);
+        }
+        has_transfers = true;
+    }
+
+    void run(Vector<double>& x0, MetricKind metric_t, FAS_Options options_fas,
+             DescentOptions options_gd, DescentOptions options_gd_coarse,
+             bool keep_history, bool simple_table, std::ostream& os)
+    {
+        if (!has_transfers) {
+            throw dealii::ExcNotInitialized();
+        }
+
+        // Set descent options for each level
+        for (auto l: m_levels) {
+            options_descent_mg[l] = (l == max_level) ? options_gd : options_gd_coarse;
         }
 
         fas_solver = std::make_unique<FullApproximationScheme<Functional>>(
             manifold_mg, point_transfer_mg, vector_transport_mg, objective_mg, m_levels,
             options_descent_mg, options_solver_mg, options_fas, cond_metric_mg
         );
-    }
 
-    unsigned n_dofs() const { return builders_mg[max_level]->n_dofs(); }
-    unsigned n_level_min() const { return min_level; }
-    unsigned n_level_max() const { return max_level; }
-
-    void distribute(Vector<double>& x) const { builders_mg[max_level]->distribute(x); }
-    Vector<double> initial_value() const { return builders_mg[max_level]->initial_value(); }
-
-    void run(Vector<double>& x0, MetricKind metric_t, bool keep_history, bool simple_table, std::ostream& os)
-    {
         observer = make_table_observer<CycleInfo>(simple_table, os, min_level, max_level);
         fas_solver->set_observer(*observer);
         fas_solver->keep_history(keep_history);
@@ -308,7 +304,17 @@ public:
         }
     }
 
-    const auto& history() const { return fas_solver->history(); }
+    unsigned n_dofs() const { return builders_mg[max_level]->n_dofs(); }
+    unsigned n_level_min() const { return min_level; }
+    unsigned n_level_max() const { return max_level; }
+
+    void distribute(Vector<double>& x) const { builders_mg[max_level]->distribute(x); }
+    Vector<double> initial_value() const { return builders_mg[max_level]->initial_value(); }
+
+    const auto& history() const {
+        Assert(fas_solver, dealii::ExcNotInitialized());
+        return fas_solver->history();
+    }
     const typename System::MassMatrix& get_M(int level) const { return builders_mg[level]->get_system().get_M(); }
     const typename System::MassMatrix& get_M() const { return builders_mg[max_level]->get_system().get_M(); }
     const auto& get_package(int level) { return builders_mg[level]->get_package(); }
@@ -331,6 +337,7 @@ private:
     std::unique_ptr<IterationObserver<CycleInfo>>                  observer;
 
     std::unique_ptr<FullApproximationScheme<Functional>> fas_solver;
+    bool has_transfers = false;
 };
 
 
@@ -401,8 +408,10 @@ static void run_experiment(const ProgramOptions& opts)
     }
     else {
         auto context = std::visit([&](auto&& arg) {
-            return MultiLevelExperiment<System>(arg, opts.mg.v_levels, opts.gpe, opts.fas, opts.coarse_model, opts.solver, opts.descent);
+            return MultiLevelExperiment<System>(arg, opts.mg.v_levels, opts.gpe, opts.solver);
         }, potential_v);
+
+        context.transfers(opts.coarse_model);
 
         Vector<double> x0 = context.initial_value();
         context.distribute(x0);
@@ -410,7 +419,8 @@ static void run_experiment(const ProgramOptions& opts)
         // Starting value on the sphere
         ellipsoid::retract_by_norm(context.get_M(), x0);
 
-        context.run(x0, opts.coarse_model.metric_t, keep_history, opts.output.simple_table, std::cout);
+        context.run(x0, opts.coarse_model.metric_t, opts.fas, opts.descent, opts.descent_coarse,
+                    keep_history, opts.output.simple_table, std::cout);
 
         if (opts.output.output_bin) {
             // TODO: Additional ML parameters in the default name?  (map for short names, e.g. OPTICAL_LATTICE -> ol)
