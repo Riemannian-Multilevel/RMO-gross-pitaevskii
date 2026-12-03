@@ -108,9 +108,9 @@ struct FAS_Options
 {
     double kappa;           // weight for ratio of restricted and coarse gradient
     double eps;             // minimum norm of restricted gradient
-    // Minimum number of fine steps before a coarse step is taken, counted from the start of the cycle and
-    // from the last coarse step. 0 allows coarse steps in succession; the convergence proof (no two
-    // consecutive coarse steps) then no longer applies.
+    // Minimum number of fine steps between two coarse steps; the first step of a cycle may be a coarse
+    // step. 0 allows coarse steps in succession; the convergence proof (no two consecutive coarse steps)
+    // then no longer applies.
     unsigned coarse_every;
     bool coarse_energy_adaptive;  // solve coarse model with energy-adaptive gradient descent
 };

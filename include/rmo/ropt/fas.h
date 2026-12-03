@@ -224,6 +224,7 @@ public:
         // T_level.update(x) is implied by O_level.update(x) above (shared functional)
 
         bool check_coarse_cond = true;
+        unsigned last_coarse_check = 0;
 
         // Evaluate starting value (finer levels)
         CycleInfo info;
@@ -241,7 +242,7 @@ public:
         // Residual at x, passed to the next fine-step gradient (inner tolerance)
         double residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
 
-        // Plot history of iterates
+        // Plot history of iterates on finest level
         if (level_idx == level_indices.size() - 1) {
             if (m_keep_history) {
                 x_hist.emplace_back(x);
@@ -260,11 +261,12 @@ public:
             double cond_grad_norm       = 0.0;
             double cond_grad_restr_norm = 0.0;
 
-            if (check_coarse_cond && (i == 1 || (i-1) % options_fas.coarse_every == 0)) {
+            if (check_coarse_cond && (i == 1 || (i - last_coarse_check) > options_fas.coarse_every)) {
                 // Update coarse model for current level estimate x
                 // -> runs T_coarse.update(y) <-> m_objective_mg[level-1]->update(y)
                 // TODO: fixed (absolute) tolerance for the model gradients, see CoarseOracleBase::update_model()
                 qk_base.update_model(x);
+                last_coarse_check = i;
 
                 // Compute coarse condition (in the configured norm, or the oracle's metric by default)
                 const auto& state  = qk_base.get_state();

@@ -219,8 +219,8 @@ inline po::options_description fas_cli_options()
             "weight for ratio of restricted and coarse gradient")
         ("eps", po::value<double>()->default_value(2e-8),
             "minimum norm of restricted gradient")
-        ("coarse-every", po::value<unsigned>()->default_value(2),
-            "minimum number of fine steps before coarse step is taken (0: coarse steps may follow each other)");
+        ("coarse-every", po::value<unsigned>()->default_value(1),
+            "minimum number of fine steps between two coarse steps (0: coarse steps may follow each other)");
     return d;
 }
 
