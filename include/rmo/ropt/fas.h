@@ -149,6 +149,11 @@ public:
             // Residual at x, passed to the next gradient (inner tolerance)
             double residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
 
+            // Plot history of iterates if the coarsest level is the only level
+            if (level_indices.size() == 1 && m_keep_history) {
+                x_hist.emplace_back(x);
+            }
+
             // Coarse condition is always false on coarsest level
             // -> gradient descent
             for (unsigned i = 1; i <= options_descent_mg[level].max_iter; i++) {
@@ -172,16 +177,24 @@ public:
 
                 residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
 
+                if (level_indices.size() == 1 && m_keep_history) {
+                    x_hist.emplace_back(x);
+                }
+
                 // Avoid a stalling line search where the solution x does not change
                 if (info.status == CycleStatus::ERROR) {
                     std::cerr << "  -> no progress possible (line search stalled), stopping early" << std::endl;
                     break;
                 }
 
-                // TODO: residual check on coarser levels?
-                // if (residual < options_descent_mg[level].tol_residual) {
-                //     break;
-                // }
+                // Residual check on coarsest level
+                if (residual < options_descent_mg[level].tol_residual) {
+                    break;
+                }
+            }
+
+            if (level_indices.size() == 1) {
+                timer.stop();
             }
             return;
         }
@@ -236,6 +249,7 @@ public:
 
             // Residual check on finest level
             if (residual < options_descent_mg[level].tol_residual) {
+                timer.stop();
                 return;
             }
         }
@@ -311,16 +325,14 @@ public:
 
                     residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
 
-                    // Plot history of iterates
-                    if (level_idx == level_indices.size() - 1) {
-                        if (m_keep_history) {
-                            x_hist.emplace_back(x);
-                        }
+                    // Plot history of iterates on finest level
+                    if (level_idx == level_indices.size() - 1 && m_keep_history) {
+                        x_hist.emplace_back(x);
+                    }
 
-                        // Residual check on finest level
-                        if (residual < options_descent_mg[level].tol_residual) {
-                            return;
-                        }
+                    // Residual check, on every level
+                    if (residual < options_descent_mg[level].tol_residual) {
+                        break;
                     }
 
                     // Avoid a stalling line search where the solution x does not change.
@@ -330,13 +342,9 @@ public:
                         std::cerr << "  -> no progress possible (line search stalled)" << std::endl;
                         std::cerr << "falling back to gradient step" << std::endl;
 
+                        // TODO: taking a fine step will reset CycleInfo, so that the coarse marker is lost.
                         goto fine_step;
                     }
-
-                    // TODO: residual check on coarser levels?
-                    // if (residual < options_descent_mg[level].tol_residual) {
-                    //     break;
-                    // }
                 }
                 else {
                     goto fine_step;
@@ -370,15 +378,13 @@ fine_step:
                 residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
 
                 // Plot history of iterates
-                if (level_idx == level_indices.size() - 1) {
-                    if (m_keep_history) {
-                        x_hist.emplace_back(x);
-                    }
+                if (level_idx == level_indices.size() - 1 && m_keep_history) {
+                    x_hist.emplace_back(x);
+                }
 
-                    // Residual check on finest level
-                    if (residual < options_descent_mg[level].tol_residual) {
-                        return;
-                    }
+                // Residual check, on every level
+                if (residual < options_descent_mg[level].tol_residual) {
+                    break;
                 }
 
                 // Avoid a stalling line search where the solution x does not change
@@ -386,11 +392,6 @@ fine_step:
                     std::cerr << "  -> no progress possible (line search stalled), stopping early" << std::endl;
                     break;
                 }
-
-                // TODO: residual check on coarser levels?
-                // if (residual < options_descent_mg[level].tol_residual) {
-                //     break;
-                // }
             }
         }
 
@@ -399,15 +400,14 @@ fine_step:
         }
     }
 
-    // TODO: only output on certain levels OR include the current level in the table
     template <typename TiltOracleType, CoarseOracle TiltCoarseOracleType, CoarseOracle CoarseModelType,
               typename CoarseResidualType>
         requires TiltOracle<TiltOracleType, Functional> && CoarseResidual<CoarseResidualType, Functional>
     void cycle(OracleBase& O_level, OracleBase& T_level, const ResidualBase& R_level, Vector<double>& x,
                unsigned level_idx, std::ostream& os)
     {
-        cycle<TiltOracleType, TiltCoarseOracleType, CoarseModelType, CoarseResidualType>(O_level, T_level, R_level,
-                                                                                         x, level_idx);
+        cycle<TiltOracleType, TiltCoarseOracleType, CoarseModelType, CoarseResidualType>(
+            O_level, T_level, R_level, x, level_idx);
 
         unsigned level = level_indices.at(level_idx);
         if (m_observer != nullptr) {
