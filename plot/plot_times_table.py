@@ -179,14 +179,17 @@ def main():
             pct = fmt_pct(t, sl_time).replace("\\%$", "%").replace("$", "")
             print(f"  {m:>4} depth{depth}     : {fmt_time(t):>4}   {pct}")
 
+    mantissa, exponent = f"{args.residual:.0e}".split("e")
+    prefix = "" if mantissa == "1" else mantissa + " \\cdot "
+    residual_tex = f"${prefix}10^{{{int(exponent)}}}$"
+
+    # Describes the table only: statements about which metric is faster depend on the data
     caption = (
-        "Gross--Pitaevskii model: CPU time [s] for the different optimization "
-        "algorithms and the percentage of time gained relative to the single-level "
-        "EARGD. The mass-metric coarse model ($M$) is faster than the Frobenius-metric "
-        "model ($\\mathrm{e}$) at every refinement depth, and both yield substantial "
-        "speedups over the single-level EARGD (up to $66\\%$). The advantage of the "
-        "mass metric over the Frobenius metric narrows as the number of levels "
-        "increases, approaching parity at five levels.")
+        f"Gross--Pitaevskii model, $\\beta = {args.beta}$, transport \\texttt{{{args.operator}}}: "
+        f"CPU time [s] to reach a residual of {residual_tex} for the single-level EARGD and the "
+        "multilevel variants with the mass-metric ($M$) and the Frobenius-metric ($\\mathrm{e}$) coarse "
+        "model; the faster of the two is bold. Second row: change in CPU time relative to the "
+        "single-level EARGD.")
 
     tex = build_table(sl_time, metric_times, args.depths, args.metrics, caption, args.label)
     Path(args.out).write_text(tex)

@@ -13,6 +13,8 @@
   median   plot/median_tables.py: tables with the median CPU time over the repetitions in OUT/
   figures  plot/plot_convergence.py: Figures 7-9 per beta and metric in OUT/figures/b<beta>/; a figure
            without its tables is skipped
+           plot/plot_times_table.py: CPU time table per beta and transport in
+           OUT/figures/b<beta>/times_<transport>.tex (time to reach --tol-res)
 
 Parameters are options, e.g.
     python3 ../study.py --beta-range 100 1000 10000 --iter-range 20 40 60 --top-level 10 --reps 1
@@ -194,6 +196,20 @@ def figures(a, out):
                  "--out-dir", out / "figures" / f"b{beta}", "--metric", metric, "--beta", beta,
                  "--level", a.top_level, "--suffix", a.potential,
                  "--depths", ",".join(map(str, a.depths)), *shlex.split(a.plot_args)])
+
+    # CPU time tables: the table compares the two metrics side by side
+    if len(a.metrics) != 2:
+        print("skipping plot_times_table.py: it needs two metrics", flush=True)
+        return
+    for beta in a.beta_range:
+        table_dir = out / "figures" / f"b{beta}"
+        table_dir.mkdir(parents=True, exist_ok=True)
+        for transport in a.transports:
+            run(["python3", SRC / "plot/plot_times_table.py", "--data-dir", out, "--operator", transport,
+                 "--residual", a.tol_res, "--metrics", *a.metrics, "--depths", *a.depths, "--beta", beta,
+                 "--level", a.top_level, "--suffix", a.potential,
+                 "--label", f"tab:times_gp_b{beta}_{transport}",
+                 "--out", table_dir / f"times_{transport}.tex"])
 
 
 def main():
