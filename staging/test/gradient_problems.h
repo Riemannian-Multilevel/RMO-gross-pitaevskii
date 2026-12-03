@@ -6,6 +6,7 @@
 #include <rmo/gpe/kernels.h>
 #include <rmo/gpe/manifold.h>
 #include <rmo/gpe/metric.h>
+#include <rmo/gpe/residual.h>
 #include <rmo/ropt/metric.h>
 
 /**
@@ -165,7 +166,10 @@ template <int dim>
 class MassModel
 {
 public:
-    explicit MassModel(const Functional<dim>& f) : f(f) {}
+    explicit MassModel(const Functional<dim>& f) : f(f), m_metric(f.get_M(), MetricKind::MASS) {}
+
+    //! Metric of the correction term.
+    [[nodiscard]] const MetricBase& tilt_metric() const { return m_metric; }
 
     [[nodiscard]] double value(const Vector<double>& x, const Vector<double>& phi, const Vector<double>& w) const
     {
@@ -192,6 +196,7 @@ public:
 
 private:
     const Functional<dim>& f;
+    const OperatorMetric<OperatorType> m_metric;
 };
 
 
@@ -204,6 +209,9 @@ class FrobeniusModel
 {
 public:
     explicit FrobeniusModel(const Functional<dim>& f) : f(f) {}
+
+    //! Metric of the correction term.
+    [[nodiscard]] const MetricBase& tilt_metric() const { return m_metric; }
 
     [[nodiscard]] double value(const Vector<double>& x, const Vector<double>& phi, const Vector<double>& w) const
     {
@@ -230,6 +238,7 @@ public:
 
 private:
     const Functional<dim>& f;
+    const EuclideanMetric m_metric;
 };
 
 
@@ -248,6 +257,9 @@ public:
     //! Value at @p x, which must be the point of the last ConstrainedSphere::update().
     [[nodiscard]] virtual double value(const Vector<double>& x) const = 0;
     virtual void gradient(const Vector<double>& x, Vector<double>& g) const = 0;
+
+    //! Eigenvalue residual at @p x: \f$ r^\top v = \mathrm{D}f(x)[v] \f$ for tangent vectors \f$ v \f$ at @p x.
+    [[nodiscard]] virtual Vector<double> residual(const Vector<double>& x) const = 0;
 
     //! Metric of gradient(): \f$ \langle \grad f(x), v \rangle_x = \mathrm{D}f(x)[v] \f$.
     [[nodiscard]] virtual const MetricBase& metric() const = 0;
@@ -298,6 +310,12 @@ public:
     [[nodiscard]] double value(const Vector<double>& x) const override { return this->sphere.functional().value(x); }
 
     void gradient(const Vector<double>& x, Vector<double>& g) const override { this->metric_kernels.gradient(x, g); }
+
+    [[nodiscard]] Vector<double> residual(const Vector<double>& x) const override
+    {
+        const auto& f = this->sphere.functional();
+        return kernels::eigen_residual(f.get_A(), f.get_M(), x);
+    }
 };
 
 
@@ -341,6 +359,12 @@ public:
     void gradient(const Vector<double>& x, Vector<double>& g) const override
     {
         model.gradient(this->metric_kernels, x, phi, w, g);
+    }
+
+    [[nodiscard]] Vector<double> residual(const Vector<double>& x) const override
+    {
+        const auto& f = this->sphere.functional();
+        return kernels::coarse_eigen_residual(f.get_A(), f.get_M(), model.tilt_metric(), phi, w, x);
     }
 
 private:

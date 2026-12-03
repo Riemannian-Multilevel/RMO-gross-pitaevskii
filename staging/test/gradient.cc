@@ -8,6 +8,9 @@
  * correct, so its slope in log-log scale must be 2 (checked with `--slope-tol`). The table of the trials also lists
  * the normal part of the gradient and difference quotients of \f$ f \f$ along \f$ v \f$.
  *
+ * The eigenvalue residual \f$ r \f$ of each problem is checked against the gradient:
+ * \f$ r^\top v = \langle \grad f(x), v \rangle_x \f$.
+ *
  * The Taylor errors are written to `checkgradient_<problem>_<dim>d_<trial>.dat` (columns \f$ t \f$, error; without
  * `_<trial>` for a single trial).
  */
@@ -150,6 +153,8 @@ double taylor_slope(const std::vector<double>& t, const std::vector<double>& err
 struct TrialResult
 {
     double grad_v;       ///< <grad f(x), v>_x
+    double residual_v;   ///< r^T v for the eigenvalue residual r at x, equal to grad_v
+    double residual_err; ///< |r^T v - <grad f(x), v>_x| / (|r|_2 |v|_2)
     double fd_central;   ///< Df(x)[v] by a central difference
     double normal_part;  ///< |grad f(x) - Pi_x grad f(x)|_x / |grad f(x)|_x, not seen by the Taylor error
     double slope;        ///< slope of the Taylor error, 2 for a correct gradient
@@ -187,6 +192,10 @@ public:
         Vector<double> g(n);
         problem.gradient(x, g);
         r.grad_v = problem.metric().inner(g, v);
+
+        const Vector<double> res = problem.residual(x);
+        r.residual_v = res * v;
+        r.residual_err = std::abs(r.residual_v - r.grad_v) / (res.l2_norm() * v.l2_norm());
 
         // h ~ eps^(1/3) balances truncation and round-off
         r.fd_central = central_difference([this](const auto& z) { return value(z); }, x, v, 1e-5);
@@ -230,6 +239,7 @@ public:
     void add(unsigned trial, const TrialResult& r)
     {
         table.add_value("<grad, v>", r.grad_v);
+        table.add_value("<res, v>", r.residual_v);
         table.add_value("fd_central", r.fd_central);
         table.add_value("normal_part", r.normal_part);
         table.add_value("slope", r.slope);
@@ -242,7 +252,7 @@ public:
 
     void write_table(std::ostream& os)
     {
-        for (const auto* column : {"<grad, v>", "fd_central", "normal_part"}) {
+        for (const auto* column : {"<grad, v>", "<res, v>", "fd_central", "normal_part"}) {
             table.set_precision(column, 6);
             table.set_scientific(column, true);
         }
@@ -268,6 +278,7 @@ void check_problem(CheckReport& report, ConstrainedSphere<dim>& sphere, Gradient
     double slope_min =  std::numeric_limits<double>::infinity();
     double slope_max = -std::numeric_limits<double>::infinity();
     double max_normal = 0.0;
+    double max_residual_err = 0.0;
 
     for (unsigned trial = 0; trial < config.n_trials; trial++) {
         const TrialResult r = check.trial();
@@ -275,11 +286,14 @@ void check_problem(CheckReport& report, ConstrainedSphere<dim>& sphere, Gradient
         slope_min = std::min(slope_min, r.slope);
         slope_max = std::max(slope_max, r.slope);
         max_normal = std::max(max_normal, r.normal_part);
+        max_residual_err = std::max(max_residual_err, r.residual_err);
     }
     std::cout << "\n" << name << "\n";
     log.write_table(std::cout);
 
     report.check(max_normal < 1e-8, name + ": gradient is tangent", "max |normal part| / |grad| " + sci(max_normal));
+    report.check(max_residual_err < 1e-8, name + ": residual matches gradient",
+                 "max |<res, v> - <grad, v>| / (|res| |v|) " + sci(max_residual_err));
 
     // Only a slope below 2 fails: above 2, the second-order term happens to vanish along v
     const std::string detail = fmt::format("slope in [{:.4f}, {:.4f}]", slope_min, slope_max);
