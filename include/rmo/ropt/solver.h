@@ -41,23 +41,25 @@ enum class CycleStatus {
 };
 
 // Coarse correction of an iterate
-// NONE:      no coarse step was attempted
-// TAKEN:     the step came from a coarse correction
-// DISCARDED: the coarse direction was rejected (no descent direction, or no step size found by the line
-//            search) and replaced by a gradient step
+// NONE:       no coarse step was attempted
+// TAKEN:      the step came from a coarse correction
+// NO_DESCENT: the coarse direction is no descent direction; replaced by a gradient step
+// STALLED:    the line search found no step size along the coarse direction; replaced by a gradient step
 enum class CoarseStep {
     NONE,
     TAKEN,
-    DISCARDED
+    NO_DESCENT,
+    STALLED
 };
 
 //! Table cell of a coarse step marker (found by the table observers through ADL)
 inline std::string_view table_cell(CoarseStep s)
 {
     switch (s) {
-        case CoarseStep::TAKEN:     return "*";
-        case CoarseStep::DISCARDED: return "-";
-        default:                    return "";
+        case CoarseStep::TAKEN:      return "*";
+        case CoarseStep::NO_DESCENT: return "-";   // both reasons for a discarded coarse direction
+        case CoarseStep::STALLED:    return "-";
+        default:                     return "";
     }
 }
 

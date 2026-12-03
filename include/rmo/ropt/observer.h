@@ -2,6 +2,8 @@
 #define RMO_ROPT_OBSERVER_H
 
 #include <iosfwd>
+#include <utility>
+#include <vector>
 
 /**
  * @file
@@ -25,6 +27,33 @@ public:
 
     //! A cycle on `level` finished and its history should be written.
     virtual void end_level(unsigned /*level*/, std::ostream& /*os*/) {}
+};
+
+
+//! Forwards to several observers, in the given order. The observers are not owned.
+template <typename InfoType>
+class ObserverList : public IterationObserver<InfoType>
+{
+public:
+    explicit ObserverList(std::vector<IterationObserver<InfoType>*> observers)
+        : m_observers(std::move(observers))
+    {}
+
+    void add(const InfoType& info) override
+    {
+        for (auto* o : m_observers) o->add(info);
+    }
+    void begin_level(unsigned level) override
+    {
+        for (auto* o : m_observers) o->begin_level(level);
+    }
+    void end_level(unsigned level, std::ostream& os) override
+    {
+        for (auto* o : m_observers) o->end_level(level, os);
+    }
+
+private:
+    std::vector<IterationObserver<InfoType>*> m_observers;
 };
 
 

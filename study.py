@@ -6,7 +6,8 @@
     python3 ../study.py median      median tables of the latest study (or of --out runs/<study>)
     python3 ../study.py figures     median tables and figures of the latest study (or of --out runs/<study>)
 
-  study    REPS repetitions of all runs in OUT/rep<k>/, with the source state (commit.txt, dirty.txt,
+  study    REPS repetitions of all runs in OUT/rep<k>/ (per run the table <run>.org, and <run>.log with its
+           stderr: warnings, statistics per level), with the source state (commit.txt, dirty.txt,
            dirty.patch), the parameters (params.txt) and the binary used (main_coarse). Every study gets a
            new directory runs/l<level>_<potential>_<date>_<time>_<commit>, with -dirty after the commit if
            tracked files have uncommitted changes; runs/latest links to the last one.
@@ -41,11 +42,11 @@ def fail(message):
     sys.exit(f"error: {message}")
 
 
-def run(argv, stdout=None):
+def run(argv, stdout=None, stderr=None):
     """Prints the command like `set -x`, runs it and stops the study if it fails."""
     argv = [str(a) for a in argv]
     print("+", shlex.join(argv), flush=True)
-    if subprocess.run(argv, stdout=stdout).returncode != 0:
+    if subprocess.run(argv, stdout=stdout, stderr=stderr).returncode != 0:
         fail(f"{shlex.join(argv)} failed")
 
 
@@ -175,8 +176,8 @@ def study(a, out):
         for name, argv in runs(a, binary):
             count += 1
             print(f"[{count}/{total}]", flush=True)
-            with open(rep_dir / name, "w") as f:
-                run(argv, stdout=f)
+            with open(rep_dir / name, "w") as f, open((rep_dir / name).with_suffix(".log"), "w") as log:
+                run(argv, stdout=f, stderr=log)
 
     # Marks the study as complete for median and figures
     (out / "study.done").touch()

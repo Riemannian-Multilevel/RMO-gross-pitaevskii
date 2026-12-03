@@ -3,6 +3,7 @@
 
 #include <rmo/ropt/fas.h>
 #include <rmo/ropt/observer_table.h>
+#include <rmo/ropt/observer_stats.h>
 
 #include <rmo/gpe/model.h>
 #include <rmo/gpe/oracle_coarse.h>
@@ -142,9 +143,14 @@ public:
         // 3. Execute the single-level gradient descent cycle
         solver = std::make_unique<GradientDescent>(*oracle, oracle->get_residual(), *manifold, options_gd);
         observer = make_table_observer<CycleInfo>(simple_table, os);
-        solver->set_observer(*observer);
+        observers = std::make_unique<ObserverList<CycleInfo>>(
+            std::vector<IterationObserver<CycleInfo>*>{observer.get(), &statistics});
+        solver->set_observer(*observers);
         solver->keep_history(keep_history);
         solver->cycle(x0, os);
+
+        std::cerr << "# Statistics per level\n";
+        statistics.write(std::cerr);
     }
 
     const auto& history() const { return solver->history(); }
@@ -160,6 +166,8 @@ private:
     DescentOptions options_gd;
 
     std::unique_ptr<IterationObserver<CycleInfo>> observer;
+    LevelStatistics                               statistics;
+    std::unique_ptr<ObserverList<CycleInfo>>      observers;    // observer and statistics
     std::unique_ptr<GradientDescent> solver;
 };
 
@@ -274,7 +282,9 @@ public:
         );
 
         observer = make_table_observer<CycleInfo>(simple_table, os, min_level, max_level);
-        fas_solver->set_observer(*observer);
+        observers = std::make_unique<ObserverList<CycleInfo>>(
+            std::vector<IterationObserver<CycleInfo>*>{observer.get(), &statistics});
+        fas_solver->set_observer(*observers);
         fas_solver->keep_history(keep_history);
 
         // Execute the cycle on the finest level
@@ -302,6 +312,9 @@ public:
         else {
             std::abort();
         }
+
+        std::cerr << "# Statistics per level\n";
+        statistics.write(std::cerr);
     }
 
     unsigned n_dofs() const { return builders_mg[max_level]->n_dofs(); }
@@ -335,6 +348,8 @@ private:
     MGLevelObject<SolverOptions>                                   options_solver_mg;
 
     std::unique_ptr<IterationObserver<CycleInfo>>                  observer;
+    LevelStatistics                                                statistics;
+    std::unique_ptr<ObserverList<CycleInfo>>                       observers;   // observer and statistics
 
     std::unique_ptr<FullApproximationScheme<Functional>> fas_solver;
     bool has_transfers = false;

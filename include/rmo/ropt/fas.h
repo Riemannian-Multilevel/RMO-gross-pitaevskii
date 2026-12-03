@@ -257,7 +257,7 @@ public:
             std::optional<double> cond_grad_norm;
             std::optional<double> cond_grad_restr_norm;
             CoarseCondition cond = CoarseCondition::NONE;
-            // Marker of this step; DISCARDED if a coarse direction is replaced by a gradient step
+            // Marker of this step; NO_DESCENT or STALLED if a coarse direction is replaced by a gradient step
             CoarseStep coarse_step = CoarseStep::NONE;
 
             if (check_coarse_cond && (i == 1 || (i - last_coarse_check) > options_fas.coarse_every)) {
@@ -320,7 +320,7 @@ public:
                                   << std::setprecision(12) << ")" << std::endl;
                         std::cerr << "falling back to gradient step" << std::endl;
 
-                        coarse_step = CoarseStep::DISCARDED;
+                        coarse_step = CoarseStep::NO_DESCENT;
                         goto fine_step;
                     }
 
@@ -337,7 +337,7 @@ public:
                         std::cerr << "  -> no progress possible (line search stalled)" << std::endl;
                         std::cerr << "falling back to gradient step" << std::endl;
 
-                        coarse_step = CoarseStep::DISCARDED;
+                        coarse_step = CoarseStep::STALLED;
                         goto fine_step;
                     }
                     info.iter      = i;
