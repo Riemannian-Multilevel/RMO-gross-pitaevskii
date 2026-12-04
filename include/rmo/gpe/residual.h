@@ -53,7 +53,7 @@ private:
 
 /**
  * @brief M-norm of the residual of the tilted coarse problem, kernels::coarse_eigen_residual() with the state
- * \f$ (y, w) \f$ and the metric \f$ G \f$ of the coarse model.
+ * \f$ (y, G w) \f$ of the coarse model.
  */
 template <typename System>
 class GrossPitaevskiiCoarseResidual : public ResidualBase
@@ -62,7 +62,7 @@ public:
     using Functional = GrossPitaevskiiFunctional<System>;
     using Operator   = typename Functional::Operator;
 
-    // model: coarse model, providing the state (y, w) and the metric of the coarse correction term <w,L(z)>
+    // model: coarse model, providing the state (y, G w) of the coarse correction term <w,L(z)>_G
     // func:  functional of the coarse level, with the operators M, A of the (uncorrected) objective E_GP
     GrossPitaevskiiCoarseResidual(const CoarseOracleBase& model, const Functional& func)
         : m_model(model)
@@ -84,10 +84,7 @@ private:
         const Operator& M = m_func.get_M();
         const Operator& A = m_func.get_A();
 
-        Vector<double> Gw(state.w.size());
-        m_model.metric().apply(Gw, state.w);
-
-        return kernels::coarse_eigen_residual(A, M, state.y, Gw, x);
+        return kernels::coarse_eigen_residual(A, M, x, state.y, state.Gw);
     }
 
     const CoarseOracleBase& m_model;

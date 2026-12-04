@@ -11,6 +11,8 @@
  * The eigenvalue residual \f$ r \f$ of each problem is checked against the gradient:
  * \f$ r^\top v = \langle \grad f(x), v \rangle_x \f$.
  *
+ * The coarse models are checked to be independent of a multiple of \f$ M \phi \f$ in the correction \f$ G w \f$.
+ *
  * The Taylor errors are written to `checkgradient_<problem>_<dim>d_<trial>.dat` (columns \f$ t \f$, error; without
  * `_<trial>` for a single trial).
  */
@@ -304,6 +306,51 @@ void check_problem(CheckReport& report, ConstrainedSphere<dim>& sphere, Gradient
     }
 }
 
+/**
+ * @brief The coarse models depend on \f$ G w \f$ only through its action on the tangent space at \f$ \phi \f$:
+ * value, gradient and residual must not change when a multiple of \f$ M \phi \f$ is added.
+ */
+template <int dim, template <int> class Model, template <int> class Metric>
+void check_shift_invariance(CheckReport& report, ConstrainedSphere<dim>& sphere,
+                            CoarseProblem<dim, Model, Metric>&& problem, const std::string& name,
+                            const Config& config)
+{
+    Engine engine(config.gpe.seed);
+    NormalDistribution normal(engine);
+    const unsigned n = sphere.n_dofs();
+    double max_value = 0.0, max_grad = 0.0, max_res = 0.0;
+
+    for (unsigned trial = 0; trial < config.n_trials; trial++) {
+        problem.sample_parameters(normal);
+
+        Vector<double> x(n);
+        problem.random_point(x, normal);
+        sphere.make_admissible(x);
+        sphere.update(x);
+
+        const double value = problem.value(x);
+        Vector<double> grad(n);
+        problem.gradient(x, grad);
+        const Vector<double> res = problem.residual(x);
+
+        problem.shift_correction(10.0);
+
+        Vector<double> grad_shifted(n);
+        problem.gradient(x, grad_shifted);
+        grad_shifted -= grad;
+        Vector<double> res_shifted = problem.residual(x);
+        res_shifted -= res;
+
+        max_value = std::max(max_value, std::abs(problem.value(x) - value) / std::abs(value));
+        max_grad  = std::max(max_grad, grad_shifted.l2_norm() / grad.l2_norm());
+        max_res   = std::max(max_res, res_shifted.l2_norm() / res.l2_norm());
+    }
+    report.check(max_value < 1e-10 && max_grad < 1e-8 && max_res < 1e-10,
+                 name + ": independent of a multiple of M phi in G w",
+                 fmt::format("max relative change: value {}, gradient {}, residual {}",
+                             sci(max_value), sci(max_grad), sci(max_res)));
+}
+
 } // namespace
 
 
@@ -343,6 +390,15 @@ int main(int argc, char* argv[])
                           "coarse_mass_energy", *config);
             check_problem(report, sphere, CoarseProblem<dim, FrobeniusModel, EnergyAdaptive>(sphere, w),
                           "coarse_frob_energy", *config);
+
+            check_shift_invariance(report, sphere, CoarseProblem<dim, MassModel, Mass>(sphere, w),
+                                   "coarse_mass", *config);
+            check_shift_invariance(report, sphere, CoarseProblem<dim, FrobeniusModel, Frobenius>(sphere, w),
+                                   "coarse_frob", *config);
+            check_shift_invariance(report, sphere, CoarseProblem<dim, MassModel, EnergyAdaptive>(sphere, w),
+                                   "coarse_mass_energy", *config);
+            check_shift_invariance(report, sphere, CoarseProblem<dim, FrobeniusModel, EnergyAdaptive>(sphere, w),
+                                   "coarse_frob_energy", *config);
         });
     });
 }

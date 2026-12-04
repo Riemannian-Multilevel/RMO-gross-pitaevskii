@@ -18,7 +18,8 @@
  * (see kernels.h), built on a CoarseOracleBase.
  *
  * The CoarseOracleBase computes the correction \f$ w = \grad E_c(y) - \mathcal{R} \grad E_f(x) \f$ from its coarse
- * and fine tilt oracles; their metric (M or F) defines the inner product of the model. The fine tilt oracle is a
+ * and fine tilt oracles, and stores \f$ G w \f$ for their metric \f$ G \f$ (M or F), the inner product of the
+ * model. The fine tilt oracle is a
  * level oracle, or a coarse oracle in a recursive cycle. The metric of the Riemannian gradient of \f$ \Psi \f$
  * may differ from that of the model:
  * - MassCoarseOracle: M-metric model, gradient in the M-metric;
@@ -71,14 +72,16 @@ public:
     {
         const auto& coarse_step = m_model.get_state();
 
-        return kernels::coarse_mass_value(x, coarse_step.y, coarse_step.w, M_coarse, gp_coarse.value(x));
+        return kernels::coarse_value(x, coarse_step.y, coarse_step.Gw, M_coarse, gp_coarse.value(x));
     }
 
     [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
     {
         const auto& coarse_step = m_model.get_state();
 
-        return kernels::coarse_mass_dir_deriv(x, coarse_step.y, coarse_step.w, z, M_coarse, A_coarse);
+        Vector<double> differential(x.size());
+        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, differential);
+        return differential * z;
     }
 
 
@@ -93,7 +96,7 @@ public:
         const auto& coarse_step = this->m_model.get_state();
 
         kernels::coarse_mass_grad(M_coarse, with_tol(M_inv_coarse, AbsTol{residual * options.tol_inner_res}),
-            A_coarse, x, coarse_step.y, coarse_step.w, output);
+            A_coarse, x, coarse_step.y, coarse_step.Gw, output);
         timer.stop();
 
         info.num_iter = M_inv_coarse.control().last_step();
@@ -181,14 +184,16 @@ public:
     {
         const auto& coarse_step = m_model.get_state();
 
-        return kernels::coarse_mass_value(x, coarse_step.y, coarse_step.w, M_coarse, gp_coarse.value(x));
+        return kernels::coarse_value(x, coarse_step.y, coarse_step.Gw, M_coarse, gp_coarse.value(x));
     }
 
     [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
     {
         const auto& coarse_step = m_model.get_state();
 
-        return kernels::coarse_mass_dir_deriv(x, coarse_step.y, coarse_step.w, z, M_coarse, A_coarse);
+        Vector<double> differential(x.size());
+        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, differential);
+        return differential * z;
     }
 
 
@@ -203,7 +208,7 @@ public:
         const auto& coarse_step = this->m_model.get_state();
 
         kernels::coarse_mass_grad_energy_adaptive(M_coarse, with_tol(A_inv_coarse, AbsTol{residual * options.tol_inner_res}),
-            A_coarse, x, coarse_step.y, coarse_step.w, output);
+            A_coarse, x, coarse_step.y, coarse_step.Gw, output);
         timer.stop();
 
         info.num_iter = A_inv_coarse.control().last_step();
@@ -290,14 +295,16 @@ public:
     {
         const auto& coarse_step = m_model.get_state();
 
-        return kernels::coarse_frobenius_value(x, coarse_step.y, coarse_step.w, M_coarse, gp_coarse.value(x));
+        return kernels::coarse_value(x, coarse_step.y, coarse_step.Gw, M_coarse, gp_coarse.value(x));
     }
 
     [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
     {
         const auto& coarse_step = m_model.get_state();
 
-        return kernels::coarse_frobenius_dir_deriv(x, coarse_step.y, coarse_step.w, z, this->M_coarse, this->A_coarse);
+        Vector<double> differential(x.size());
+        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, differential);
+        return differential * z;
     }
 
 
@@ -316,7 +323,7 @@ public:
         timer.start();
         const auto& coarse_step = this->m_model.get_state();
 
-        kernels::coarse_frobenius_grad(this->M_coarse, this->A_coarse, x, coarse_step.y, coarse_step.w, output);
+        kernels::coarse_frobenius_grad(this->M_coarse, this->A_coarse, x, coarse_step.y, coarse_step.Gw, output);
         timer.stop();
         info.elapsed_time = timer.cpu_time();
 
@@ -385,14 +392,16 @@ public:
     {
         const auto& coarse_step = m_model.get_state();
 
-        return kernels::coarse_frobenius_value(x, coarse_step.y, coarse_step.w, M_coarse, gp_coarse.value(x));
+        return kernels::coarse_value(x, coarse_step.y, coarse_step.Gw, M_coarse, gp_coarse.value(x));
     }
 
     [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
     {
         const auto& coarse_step = m_model.get_state();
 
-        return kernels::coarse_frobenius_dir_deriv(x, coarse_step.y, coarse_step.w, z, M_coarse, A_coarse);
+        Vector<double> differential(x.size());
+        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, differential);
+        return differential * z;
     }
 
 
@@ -408,7 +417,7 @@ public:
 
         kernels::coarse_frobenius_grad_energy_adaptive(this->M_coarse,
             with_tol(A_inv_coarse, AbsTol{residual * options.tol_inner_res}), this->A_coarse,
-            x, coarse_step.y, coarse_step.w, output);
+            x, coarse_step.y, coarse_step.Gw, output);
         timer.stop();
 
         info.num_iter = A_inv_coarse.control().last_step();

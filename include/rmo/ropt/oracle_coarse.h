@@ -24,26 +24,26 @@ struct CoarseState
 {
     Vector<double> x;             // fine point
     Vector<double> y;             // restricted point (base point for coarse model)
-    Vector<double> y_grad;        // gradient of restricted point
     Vector<double> x_grad;        // fine gradient
     Vector<double> x_grad_restr;  // restricted gradient
-    Vector<double> w;             // correction vector
+    Vector<double> Gw;            // correction: Gw^T v = <w, v>_G for v in the tangent space at y
 
     CoarseState(unsigned n_fine, unsigned n_coarse)
         : x(n_fine)
         , y(n_coarse)
-        , y_grad(n_coarse)
         , x_grad(n_fine)
         , x_grad_restr(n_coarse)
-        , w(n_coarse)
+        , Gw(n_coarse)
     {}
 };
 
 
 /**
  * @brief Problem-independent part of the coarse model: from a fine and a coarse tilt oracle (with the same
- * metric) and the transfers, update_model() computes the restricted point \f$ y = r(x) \f$ and the correction
- * \f$ w = \grad f_H(y) - \mathcal{R} \grad f_h(x) \f$ used by the coarse oracles.
+ * metric \f$ G \f$) and the transfers, update_model() computes the restricted point \f$ y = r(x) \f$ and the
+ * correction \f$ w = \grad f_H(y) - \mathcal{R} \grad f_h(x) \f$ used by the coarse oracles. The coarse models
+ * depend on \f$ w \f$ only through \f$ \langle w, v \rangle_G \f$ for \f$ v \f$ in the tangent space at
+ * \f$ y \f$, so the state stores \f$ G w \f$ (CoarseState::Gw).
  */
 class CoarseOracleBase
 {
@@ -118,12 +118,13 @@ public:
         std::cerr << "[" << timer.cpu_time() << "] coarse: " << T_coarse.id() << "-coarse gradient\n";
 #endif
         // tolerance from the norm of the restricted gradient (see update_model() comment)
-        T_coarse.gradient(m_state.y, m_state.y_grad, T_coarse.metric().norm(m_state.x_grad_restr));
-        AssertDimension(m_state.y_grad.size(), n_coarse);
+        Vector<double> y_grad(n_coarse);
+        T_coarse.gradient(m_state.y, y_grad, T_coarse.metric().norm(m_state.x_grad_restr));
 
         // Compute correction term
-        m_state.w = m_state.y_grad;
-        m_state.w.add(-1.0, m_state.x_grad_restr);
+        Vector<double> w(y_grad);
+        w.add(-1.0, m_state.x_grad_restr);
+        T_coarse.metric().apply(m_state.Gw, w);
     }
 
     //! Metric of the coarse model, i.e. of the coarse tilt oracle
