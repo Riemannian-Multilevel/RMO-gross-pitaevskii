@@ -266,7 +266,6 @@ public:
             if (check_coarse_cond && (i == 1 || (i - last_coarse_check) > options_fas.coarse_every)) {
                 // Update coarse model for current level estimate x
                 // -> runs T_coarse.update(y) <-> m_objective_mg[level-1]->update(y)
-                // TODO: fixed (absolute) tolerance for the model gradients, see CoarseOracleBase::update_model()
                 qk_base.update_model(x);
                 last_coarse_check = i;
 
