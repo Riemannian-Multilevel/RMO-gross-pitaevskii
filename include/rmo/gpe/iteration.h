@@ -16,7 +16,7 @@ namespace rmo::gpe {
 
 /**
  * @brief Shared part of the iterations of a @p System: updates the functional at the point, and evaluates value,
- * residual and directional derivative there.
+ * residual and Euclidean derivative there.
  */
 template <typename System>
 class GrossPitaevskiiIteration : public IterationBase
@@ -42,9 +42,10 @@ public:
         return m_func.value(*(this->x_ptr));
     }
 
-    [[nodiscard]] double directional_derivative(const Vector<double> &z) const override
+    //! \f$ A(x) x \f$
+    void differential(Vector<double>& dst) const override
     {
-        return m_func.directional_derivative(*(this->x_ptr), z);
+        m_func.gradient(*(this->x_ptr), dst);
     }
 
     [[nodiscard]] double residual() const override

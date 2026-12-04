@@ -26,7 +26,7 @@ struct GradInfo
 };
 
 /**
- * @brief Objective evaluated at the point of the last update(): value, directional derivative, and Riemannian
+ * @brief Objective evaluated at the point of the last update(): value, Euclidean derivative, and Riemannian
  * gradient in the oracle's metric().
  */
 class OracleBase
@@ -44,8 +44,9 @@ public:
     //       check marker `needs_assembly`
     [[nodiscard]] virtual double value(const Vector<double>&) const = 0;
 
-    // TODO: Compute directional derivative and Riemannian gradient successively
-    [[nodiscard]] virtual double directional_derivative(const Vector<double>&, const Vector<double>&) const = 0;
+    //! Euclidean derivative of the objective: output^T v = Df(x)[v] for all v. No metric and no inner solve.
+    //! For a tangent v this is <grad f(x), v> in the metric() of the Riemannian gradient.
+    virtual void differential(const Vector<double>& x, Vector<double>& output) const = 0;
 
     // TODO: leave `x` argument in update() exclusively, to avoid mismatches
     //       check marker `needs_gradient
@@ -82,7 +83,8 @@ public:
 
     [[nodiscard]] virtual double value()    const = 0;
     [[nodiscard]] virtual double residual() const = 0;
-    [[nodiscard]] virtual double directional_derivative(const Vector<double> &z) const = 0;
+    //! Euclidean derivative at the evaluation point, see OracleBase::differential()
+    virtual void differential(Vector<double>& dst) const = 0;
 
     virtual GradInfo gradient(Vector<double>& dst) const = 0;
 

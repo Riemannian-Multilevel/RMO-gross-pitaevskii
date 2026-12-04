@@ -75,13 +75,11 @@ public:
         return kernels::coarse_value(x, coarse_step.y, coarse_step.Gw, M_coarse, gp_coarse.value(x));
     }
 
-    [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
+    void differential(const Vector<double>& x, Vector<double>& output) const override
     {
         const auto& coarse_step = m_model.get_state();
 
-        Vector<double> differential(x.size());
-        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, differential);
-        return differential * z;
+        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, output);
     }
 
 
@@ -187,13 +185,11 @@ public:
         return kernels::coarse_value(x, coarse_step.y, coarse_step.Gw, M_coarse, gp_coarse.value(x));
     }
 
-    [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
+    void differential(const Vector<double>& x, Vector<double>& output) const override
     {
         const auto& coarse_step = m_model.get_state();
 
-        Vector<double> differential(x.size());
-        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, differential);
-        return differential * z;
+        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, output);
     }
 
 
@@ -298,13 +294,11 @@ public:
         return kernels::coarse_value(x, coarse_step.y, coarse_step.Gw, M_coarse, gp_coarse.value(x));
     }
 
-    [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
+    void differential(const Vector<double>& x, Vector<double>& output) const override
     {
         const auto& coarse_step = m_model.get_state();
 
-        Vector<double> differential(x.size());
-        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, differential);
-        return differential * z;
+        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, output);
     }
 
 
@@ -395,13 +389,11 @@ public:
         return kernels::coarse_value(x, coarse_step.y, coarse_step.Gw, M_coarse, gp_coarse.value(x));
     }
 
-    [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
+    void differential(const Vector<double>& x, Vector<double>& output) const override
     {
         const auto& coarse_step = m_model.get_state();
 
-        Vector<double> differential(x.size());
-        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, differential);
-        return differential * z;
+        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, output);
     }
 
 

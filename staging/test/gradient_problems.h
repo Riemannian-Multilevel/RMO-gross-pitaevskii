@@ -261,6 +261,10 @@ public:
     //! Eigenvalue residual at @p x: \f$ r^\top v = \mathrm{D}f(x)[v] \f$ for tangent vectors \f$ v \f$ at @p x.
     [[nodiscard]] virtual Vector<double> residual(const Vector<double>& x) const = 0;
 
+    //! Euclidean derivative at @p x: \f$ d^\top v = \mathrm{D}f(x)[v] \f$ for all \f$ v \f$, as
+    //! OracleBase::differential().
+    [[nodiscard]] virtual Vector<double> differential(const Vector<double>& x) const = 0;
+
     //! Metric of gradient(): \f$ \langle \grad f(x), v \rangle_x = \mathrm{D}f(x)[v] \f$.
     [[nodiscard]] virtual const MetricBase& metric() const = 0;
     //! Orthogonal projection onto the tangent space at @p x, in metric().
@@ -315,6 +319,13 @@ public:
     {
         const auto& f = this->sphere.functional();
         return kernels::eigen_residual(f.get_A(), f.get_M(), x);
+    }
+
+    [[nodiscard]] Vector<double> differential(const Vector<double>& x) const override
+    {
+        Vector<double> d(x.size());
+        this->sphere.functional().gradient(x, d);
+        return d;
     }
 };
 
@@ -377,6 +388,14 @@ public:
     {
         const auto& f = this->sphere.functional();
         return kernels::coarse_eigen_residual(f.get_A(), f.get_M(), x, phi, Gw);
+    }
+
+    [[nodiscard]] Vector<double> differential(const Vector<double>& x) const override
+    {
+        const auto& f = this->sphere.functional();
+        Vector<double> d(x.size());
+        kernels::coarse_differential(f.get_M(), f.get_A(), x, phi, Gw, d);
+        return d;
     }
 
 private:
