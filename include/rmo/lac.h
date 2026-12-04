@@ -368,7 +368,6 @@ public:
         , m_method(options.solver)
         , m_precond_type(options.precond)
         , m_options(options)
-        , m_control(options.max_inner)
     {}
 
     /**
@@ -433,8 +432,8 @@ public:
         vmult(TransposeMatrix(m_op), dst, src);
     }
 
-    /** @brief Solver statistics of the last solve. */
-    const SolverControl& control() const { return m_control; }
+    /** @brief Krylov iterations of all solves so far; the difference over a block of code counts its iterations. */
+    unsigned long n_steps() const { return m_n_steps; }
 
 
 private:
@@ -468,7 +467,7 @@ private:
         } else {
             inv.vmult(dst, src);
         }
-        m_control = inv.control();
+        m_n_steps += inv.control().last_step();
     }
 
     const OperatorType &m_op;
@@ -479,8 +478,8 @@ private:
     dealii::SparseILU<double> ilu_precond;
     dealii::DiagonalMatrix<VectorType> jacobi_precond;
 
-    // Stores the state of the most recent solve_with() call
-    mutable SolverControl m_control;
+    // Krylov iterations of all solve_with() calls
+    mutable unsigned long m_n_steps = 0;
 };
 
 //! An inverse with a fixed tolerance, for code that calls `vmult(dst, rhs)`. Holds a reference.
