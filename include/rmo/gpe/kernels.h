@@ -102,13 +102,31 @@ Vector<double> coarse_eigen_residual(const MatrixType& A, const MatrixType& M, c
 // -------------------------------------------------------------------------
 // Riemannian gradients (fine level)
 // -------------------------------------------------------------------------
-/** @brief Energy-adaptive Riemannian gradient \f$ \grad_A E(x) = x - \frac{A^{-1} M x}{x^\top M A^{-1} M x} \f$. */
+/**
+ * @brief Energy-adaptive Riemannian gradient
+ * \f$ \grad_A E(x) = x - \frac{x^\top M x}{x^\top M A^{-1} M x} A^{-1} M x \f$, with one solve on the residual
+ * \f$ r = A x - \lambda M x \f$ of eigen_residual(): for \f$ u = A^{-1} r \f$ and
+ * \f$ c = x^\top M u / x^\top M x \f$,
+ * \f[ \grad_A E(x) = \frac{u - c \, x}{1 - c} . \f]
+ *
+ * This uses \f$ A^{-1} M x = (x - u) / \lambda \f$. The right-hand side \f$ r \f$ vanishes at the critical points,
+ * so a relative tolerance of @p A_inv bounds the error relative to the gradient; a solve with \f$ M x \f$ would
+ * need a tolerance that follows \f$ r \f$. For the exact \f$ u \f$, \f$ c = -r^\top A^{-1} r / (\lambda x^\top M x)
+ * \le 0 \f$. The result satisfies \f$ x^\top M \, \mathrm{output} = 0 \f$ for every \f$ u \f$.
+ */
 template <typename MatrixType, typename InverseMatrixType>
-void grad_energy_adaptive(const InverseMatrixType& A_inv, const MatrixType& M,
+void grad_energy_adaptive(const InverseMatrixType& A_inv, const MatrixType& A, const MatrixType& M,
                           const Vector<double>& x, Vector<double>& output)
 {
-    // \Pi_x(x): R^n -> T_x S^{n-1}
-    metric::energy::project_onto_tangent_space(A_inv, x, M, output);
+    const Vector<double> r = eigen_residual(A, M, x);
+    A_inv.vmult(output, r);
+
+    Vector<double> Mx(x.size());
+    M.vmult(Mx, x);
+    const double c = (Mx * output) / (Mx * x);
+
+    output.add(-c, x);
+    output /= (1.0 - c);
 }
 
 /** @brief Riemannian gradient in the M-metric, \f$ \grad_M E(x) = M^{-1} \big( A x - (x^\top A x) M x \big) \f$. */

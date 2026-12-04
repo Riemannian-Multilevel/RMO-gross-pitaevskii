@@ -140,7 +140,7 @@ public:
 
         timer.start();
         kernels::grad_energy_adaptive(with_tol(A_inv, AbsTol{residual * m_options.tol_inner_res}),
-            this->m_func.get_M(), *(this->x_ptr), output);
+            this->m_func.get_A(), this->m_func.get_M(), *(this->x_ptr), output);
 
         info.num_iter     = A_inv.control().last_step();
         info.tolerance    = A_inv.control().tolerance();

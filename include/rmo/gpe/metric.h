@@ -56,30 +56,6 @@ void project_onto_tangent_space(const InverseMatrixType& A_inv,
     output.add(-nom / denom, Ainv_Mx);
 }
 
-/**
- * @brief Projection of @p x itself (\f$ v = x \f$, using \f$ x^\top M x = 1 \f$): the energy-adaptive Riemannian
- * gradient, see kernels::grad_energy_adaptive().
- */
-template <typename MatrixType, typename InverseMatrixType>
-void project_onto_tangent_space(const InverseMatrixType& A_inv, const Vector<double>& x, const MatrixType& M,
-                                Vector<double>& output)
-{
-    Vector<double> Mx(x.size());
-    M.vmult(Mx, x);
-
-    Vector<double> Ainv_Mx(x.size());
-    A_inv.vmult(Ainv_Mx, Mx);
-
-    Vector<double> My(x.size());
-    M.vmult(My, Ainv_Mx);  // M A_x^{-1} M x
-
-    const double denom = x * My;
-    AssertThrow(denom > 0, dealii::ExcInternalError("x' M A^{-1} M x <= 0"));
-
-    output = x;
-    output.add(-1.0/denom, Ainv_Mx);
-}
-
 /** @brief Random tangent vector: entries drawn from @p dist, projected \f$ A_x \f$-orthogonally. */
 template <typename MatrixType, typename InverseMatrixType>
 void random_tangent_vector(const InverseMatrixType& A_inv, const Vector<double>& x, const MatrixType& M,

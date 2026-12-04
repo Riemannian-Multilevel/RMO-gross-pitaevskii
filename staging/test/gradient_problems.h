@@ -89,7 +89,7 @@ public:
 
     void gradient(const Vector<double>& x, Vector<double>& g) const
     {
-        kernels::grad_energy_adaptive(f.get_A_inv(), f.get_M(), x, g);
+        kernels::grad_energy_adaptive(f.get_A_inv(), f.get_A(), f.get_M(), x, g);
     }
 
 private:
