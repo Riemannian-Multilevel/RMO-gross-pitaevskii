@@ -19,8 +19,7 @@ namespace rmo
 // TODO: fields for gradient evaluation of general problems
 struct GradInfo
 {
-    unsigned num_iter;
-    double   tolerance;
+    unsigned num_iter;      // iterations of all inner solves of the gradient
     double   elapsed_time;
 };
 

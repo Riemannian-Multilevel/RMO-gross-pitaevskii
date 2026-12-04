@@ -129,19 +129,16 @@ void grad_energy_adaptive(const InverseMatrixType& A_inv, const MatrixType& A, c
     output /= (1.0 - c);
 }
 
-/** @brief Riemannian gradient in the M-metric, \f$ \grad_M E(x) = M^{-1} \big( A x - (x^\top A x) M x \big) \f$. */
+/**
+ * @brief Riemannian gradient in the M-metric, \f$ \grad_M E(x) = M^{-1} r \f$ with the residual
+ * \f$ r = A x - \lambda M x \f$ of eigen_residual().
+ */
 template <typename MatrixType, typename InverseMatrixType>
 void grad_mass(const InverseMatrixType& Minv, const MatrixType& A, const MatrixType& M,
                const Vector<double>& x, Vector<double>& output)
 {
-    Vector<double> Ax(x.size());
-    A.vmult(Ax, x);
-
-    Vector<double> Mx(x.size());
-    M.vmult(Mx, x);
-
-    Ax.add(-(x * Ax), Mx);
-    Minv.vmult(output, Ax);
+    const Vector<double> r = eigen_residual(A, M, x);
+    Minv.vmult(output, r);
 }
 
 
