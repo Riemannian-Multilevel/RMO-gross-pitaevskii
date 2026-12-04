@@ -5,6 +5,7 @@
     python3 ../study.py study       a new study only
     python3 ../study.py median      median tables of the latest study (or of --out runs/<study>)
     python3 ../study.py figures     median tables and figures of the latest study (or of --out runs/<study>)
+    python3 ../study.py -n [stage]  prints the commands of the stage only: runs nothing and writes no files
 
   study    REPS repetitions of all runs in OUT/rep<k>/, with the source state (commit.txt, dirty.txt,
            dirty.patch), the parameters (params.txt) and the binary used (main_coarse). Every study gets a
@@ -22,6 +23,7 @@ Parameters are options, e.g.
 Pass the same parameters to median and figures.
 """
 import argparse
+import contextlib
 import datetime
 import shlex
 import shutil
@@ -36,17 +38,24 @@ SRC = Path(__file__).resolve().parent  # the source tree
 TRANSPORTS = {"proj": "mass", "diff": "differential", "adj1": "adjoint_restriction", "adj2": "adjoint_differential"}
 METRICS = {"mass": "mass", "frob": "frobenius"}
 
+DRY_RUN = False  # --dry-run: run() prints the commands without running them
+
 
 def fail(message):
     sys.exit(f"error: {message}")
 
 
 def run(argv, stdout=None):
-    """Prints the command like `set -x`, runs it and stops the study if it fails."""
+    """Prints the command like `set -x`, runs it with the output to the file stdout (if given) and stops the
+    study if it fails. With --dry-run only prints the command."""
     argv = [str(a) for a in argv]
-    print("+", shlex.join(argv), flush=True)
-    if subprocess.run(argv, stdout=stdout).returncode != 0:
-        fail(f"{shlex.join(argv)} failed")
+    redirect = f" > {shlex.quote(str(stdout))}" if stdout else ""
+    print("+", shlex.join(argv) + redirect, flush=True)
+    if DRY_RUN:
+        return
+    with (open(stdout, "w") if stdout else contextlib.nullcontext()) as f:
+        if subprocess.run(argv, stdout=f).returncode != 0:
+            fail(f"{shlex.join(argv)} failed")
 
 
 def git(*args):
@@ -57,6 +66,7 @@ def git(*args):
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("stage", nargs="?", choices=["all", "study", "median", "figures"], default="all")
+    p.add_argument("-n", "--dry-run", action="store_true", help="print the commands only; writes no files")
     p.add_argument("--out", type=Path, help="study directory; default: a new one for all/study, else runs/latest")
     p.add_argument("--argv0", default="./main_coarse")
     p.add_argument("--reps", default=3, type=int, help="repetitions of every run")
@@ -160,33 +170,40 @@ def study(a, out):
 
     # Build the binary first, so that the recorded source state describes it
     run(["cmake", "--build", Path(a.argv0).parent, "--target", "main_coarse"])
-    out.mkdir(parents=True)
-    record_source(a, out)
 
     # The runs use a copy of the binary: rebuilding main_coarse during the study does not affect them
     binary = out / "main_coarse"
-    shutil.copy2(a.argv0, binary)
+    if not DRY_RUN:
+        out.mkdir(parents=True)
+        record_source(a, out)
+        shutil.copy2(a.argv0, binary)
 
     total = a.reps * len(list(runs(a, binary)))
     count = 0
     for rep in range(1, a.reps + 1):
         rep_dir = out / f"rep{rep}"
-        rep_dir.mkdir()
+        if not DRY_RUN:
+            rep_dir.mkdir()
         for name, argv in runs(a, binary):
             count += 1
             print(f"[{count}/{total}]", flush=True)
-            with open(rep_dir / name, "w") as f:
-                run(argv, stdout=f)
+            run(argv, stdout=rep_dir / name)
 
+    if DRY_RUN:
+        return
     # Marks the study as complete for median and figures
     (out / "study.done").touch()
     link_latest(out)
 
 
-def median(out):
-    if not (out / "study.done").exists():
+def median(a, out):
+    if DRY_RUN and not out.exists():  # dry run of a new study
+        reps = [out / f"rep{rep}" for rep in range(1, a.reps + 1)]
+    elif not (out / "study.done").exists():
         fail(f"no complete study in {out}: run {sys.argv[0]} study")
-    run(["python3", SRC / "plot/median_tables.py", out, *sorted(out.glob("rep*"))])
+    else:
+        reps = sorted(out.glob("rep*"))
+    run(["python3", SRC / "plot/median_tables.py", out, *reps])
 
 
 def figures(a, out):
@@ -203,7 +220,8 @@ def figures(a, out):
         return
     for beta in a.beta_range:
         table_dir = out / "figures" / f"b{beta}"
-        table_dir.mkdir(parents=True, exist_ok=True)
+        if not DRY_RUN:
+            table_dir.mkdir(parents=True, exist_ok=True)
         for transport in a.transports:
             run(["python3", SRC / "plot/plot_times_table.py", "--data-dir", out, "--operator", transport,
                  "--residual", a.tol_res, "--metrics", *a.metrics, "--depths", *a.depths, "--beta", beta,
@@ -213,7 +231,9 @@ def figures(a, out):
 
 
 def main():
+    global DRY_RUN
     a = parse_args()
+    DRY_RUN = a.dry_run
     new_study = a.stage in ("all", "study")
     if a.out is None:
         a.out = study_dir(a) if new_study else Path("runs/latest")
@@ -222,7 +242,7 @@ def main():
     if new_study:
         study(a, out)
     if a.stage in ("all", "median", "figures"):
-        median(out)  # figures need the median tables
+        median(a, out)  # figures need the median tables
     if a.stage in ("all", "figures"):
         figures(a, out)
 
