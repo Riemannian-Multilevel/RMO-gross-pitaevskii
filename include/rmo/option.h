@@ -180,7 +180,9 @@ inline void apply_inner_options(const po::variables_map& vm, SolverOptions& opti
 
     options_slv.max_inner     = vm["max-inner"].as<int>();
     options_slv.tol_inner     = vm["tol-inner"].as<double>();
-    options_slv.tol_inner_res = vm["tol-inner-res"].as<double>();
+    if (!(options_slv.tol_inner > 0 && options_slv.tol_inner < 1)) {
+        throw std::invalid_argument("--tol-inner must lie in (0, 1)");
+    }
     options_slv.solver        = string_to_enum<SolverMethod>(solver_str);
     options_slv.precond       = string_to_enum<Precondition>(precond_str);
 }
@@ -189,15 +191,15 @@ inline po::options_description inner_cli_options() {
     po::options_description d("Inner solver options");
     d.add_options()
         ("solver", po::value<std::string>()->default_value("cg"),
-            "sparse solver (gmres|minres|cg)")
+            "sparse solver (gmres|minres|cg); minres with a preconditioner P measures the residual in the "
+            "P^-1-norm")
         ("precond", po::value<std::string>()->default_value("none"),
             "preconditioner (none|diagonal|sparse_ilu|amg)")
         ("max-inner", po::value<int>()->default_value(500),
             "maximum number of iterations for sparse solver")
         ("tol-inner", po::value<double>()->default_value(1e-6),
-            "tolerance for sparse solver, relative to right-hand side")
-        ("tol-inner-res", po::value<double>()->default_value(1e-2),
-            "tolerance for sparse solver, relative to residual");
+            "tolerance of the sparse solves, relative to the right-hand side, in (0, 1) (Gross-Pitaevskii: the "
+            "solves with M; solves with A: --tol-inner-a)");
     return d;
 }
 
@@ -262,7 +264,7 @@ namespace gpe
 {
 
 BOOST_DESCRIBE_STRUCT(GPE_Options, (),
-    (dimension, degree, radius, beta, order, bc, mesh_kind, initial, initial_arg, seed));
+    (dimension, degree, radius, beta, order, bc, mesh_kind, initial, initial_arg, seed, tol_inner_A));
 BOOST_DESCRIBE_ENUM(Potential, ZERO, CONSTANT, SQUARE, OPTICAL_LATTICE, EXPRESSION);
 BOOST_DESCRIBE_ENUM(InitialValue, CONSTANT, COSINE, RANDOM);
 BOOST_DESCRIBE_STRUCT(CoarseModelOptions, (),
@@ -299,7 +301,9 @@ inline po::options_description gpe_cli_options() {
         ("initial-arg", po::value<std::string>()->default_value(""),
             "value (constant, default 1) or bump radius (cosine, default --radius)")
         ("seed", po::value<unsigned>()->default_value(default_seed),
-            "seed of the random number generator");
+            "seed of the random number generator")
+        ("tol-inner-a", po::value<double>()->default_value(1e-2),
+            "tolerance of the solves with A, relative to the right-hand side, in (0, 1) (other solves: --tol-inner)");
     return d;
 }
 
@@ -349,6 +353,10 @@ inline void apply_gpe_options(const po::variables_map& vm, GPE_Options& options)
     options.dimension = vm["dimension"].as<int>();
     options.beta      = vm["beta"].as<double>();
     options.radius    = vm["radius"].as<double>();
+    options.tol_inner_A = vm["tol-inner-a"].as<double>();
+    if (!(options.tol_inner_A > 0 && options.tol_inner_A < 1)) {
+        throw std::invalid_argument("--tol-inner-a must lie in (0, 1)");
+    }
 }
 
 

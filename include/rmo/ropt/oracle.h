@@ -19,7 +19,6 @@ namespace rmo
 // TODO: fields for gradient evaluation of general problems
 struct GradInfo
 {
-    double   residual;
     unsigned num_iter;
     double   tolerance;
     double   elapsed_time;
@@ -51,8 +50,6 @@ public:
     // TODO: leave `x` argument in update() exclusively, to avoid mismatches
     //       check marker `needs_gradient
     virtual GradInfo gradient(const Vector<double>&, Vector<double>&) const = 0;  // Riemannian gradient - metric-dependent
-    // Riemannian gradient, given an inner tolerance at x; ignored by oracles without an inner solver
-    virtual GradInfo gradient(const Vector<double>&, Vector<double>&, double) const = 0;
 
     //! Metric of the Riemannian gradient
     [[nodiscard]] virtual const MetricBase& metric() const = 0;
@@ -65,7 +62,7 @@ public:
 // an OracleBase evaluating a functional of type Functional in the metric used for the coarse correction term.
 template <typename T, typename Functional>
 concept TiltOracle = std::derived_from<T, OracleBase>
-                  && std::constructible_from<T, Functional&, SolverOptions>;
+                  && std::constructible_from<T, Functional&>;
 
 
 /** @brief Oracle interface with the evaluation point fixed at construction (shared ownership). */

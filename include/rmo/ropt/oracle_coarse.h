@@ -103,7 +103,7 @@ public:
 #ifdef CPU_TIME
         std::cerr << "[" << timer.cpu_time() << "] coarse: " << T_fine.id() << "-fine gradient\n";
 #endif
-        // tolerance from the residual of the fine objective
+        // inner solves with the tolerances of the functional's inverses, relative to the right-hand side
         T_fine.gradient(m_state.x, m_state.x_grad);
 
         AssertDimension(m_state.x_grad.size(), n_fine);
@@ -164,7 +164,7 @@ protected:
 // an OracleBase built on top of the problem-independent CoarseOracleBase.
 template <typename T>
 concept CoarseOracle = std::derived_from<T, OracleBase>
-                    && std::constructible_from<T, CoarseOracleBase&, SolverOptions>;
+                    && std::constructible_from<T, CoarseOracleBase&>;
 
 // Contract for the residual of a coarse model, built by FullApproximationScheme::cycle() from the coarse
 // model and the functional of the coarse level

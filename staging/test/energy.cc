@@ -59,7 +59,7 @@ void check_energy(CheckReport& report, MeshKind mesh, int degree, const std::str
 
     const GrossPitaevskiiPackage<dim> package(options, 4);
     auto system = package.system(potential::Square<dim>());
-    GrossPitaevskiiFunctional<GrossPitaevskiiSystem<dim>> func(system, beta, SolverOptions{});
+    GrossPitaevskiiFunctional<GrossPitaevskiiSystem<dim>> func(system, beta, SolverOptions{}, SolverOptions{});
 
     Engine engine(default_seed);
     NormalDistribution normal(engine);

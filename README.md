@@ -107,6 +107,9 @@ General problem options:
   --mesh arg (=quadrilateral)           type of mesh elements used
                                         (quadrilateral|simplex)
   --potential arg (=square)             used potential (square|optical_lattice)
+  --tol-inner-a arg (=0.01)             tolerance of the solves with A,
+                                        relative to the right-hand side, in (0,
+                                        1) (other solves: --tol-inner)
 
 RGD options:
   --max-iter arg (=25)                  maximum number of iterations
@@ -128,16 +131,18 @@ multilevel options:
                                         (consecutive)
 
 Inner solver options:
-  --solver arg (=cg)                    sparse solver (gmres|minres|cg)
+  --solver arg (=cg)                    sparse solver (gmres|minres|cg); minres
+                                        with a preconditioner P measures the
+                                        residual in the P^-1-norm
   --precond arg (=none)                 preconditioner (none|diagonal|sparse_il
                                         u|amg)
   --max-inner arg (=500)                maximum number of iterations for sparse
                                         solver
   --tol-inner arg (=9.9999999999999995e-07)
-                                        tolerance for sparse solver, relative
-                                        to right-hand side
-  --tol-inner-res arg (=0.01)           tolerance for sparse solver, relative
-                                        to residual
+                                        tolerance of the sparse solves,
+                                        relative to the right-hand side, in (0,
+                                        1) (Gross-Pitaevskii: the solves with
+                                        M; solves with A: --tol-inner-a)
 
 FAS options:
   --kappa arg (=0.80000000000000004)    weight for ratio of restricted and

@@ -53,20 +53,6 @@ public:
         return m_res.residual(*(this->x_ptr));
     }
 
-    GradInfo gradient(Vector<double>& dst) const override
-    {
-        const double x_residual = residual();
-        Assert(x_residual >= 0, dealii::ExcInternalError("residual must be positive"));
-
-        auto info = gradient(dst, x_residual);
-        info.residual = x_residual;
-
-        return info;
-    }
-
-    virtual GradInfo gradient(Vector<double>& dst, double) const = 0;  // variable metric defined in child classes
-
-
 protected:
     Functional &m_func;
 
@@ -82,15 +68,13 @@ public:
     using Base       = GrossPitaevskiiIteration<System>;
     using Functional = typename Base::Functional;
     using InverseM   = typename Base::InverseM;
-    using Base::gradient;  // keep gradient(dst), which computes the residual
 
     MassIteration(Functional &func,
-                  std::shared_ptr<const Vector<double>> x_ptr,
-                  SolverOptions options)
-        : Base(func, x_ptr), m_options(options)
+                  std::shared_ptr<const Vector<double>> x_ptr)
+        : Base(func, x_ptr)
     {}
 
-    GradInfo gradient(Vector<double>& output, double residual) const override
+    GradInfo gradient(Vector<double>& output) const override
     {
         dealii::Timer timer;
         GradInfo info{};
@@ -98,8 +82,7 @@ public:
 
 
         timer.start();
-        kernels::grad_mass(with_tol(M_inv, AbsTol{residual * m_options.tol_inner_res}),
-            this->m_func.get_A(), this->m_func.get_M(), *(this->x_ptr), output);
+        kernels::grad_mass(M_inv, this->m_func.get_A(), this->m_func.get_M(), *(this->x_ptr), output);
 
         info.num_iter     = M_inv.control().last_step();
         info.tolerance    = M_inv.control().tolerance();
@@ -108,9 +91,6 @@ public:
         timer.stop();
         return info;
     }
-
-private:
-    SolverOptions m_options;
 };
 
 
@@ -122,16 +102,14 @@ public:
     using Base       = GrossPitaevskiiIteration<System>;
     using Functional = typename Base::Functional;
     using InverseA   = typename Base::InverseA;
-    using Base::gradient;  // keep gradient(dst), which computes the residual
 
     EnergyIteration(Functional &func,
-                    std::shared_ptr<const Vector<double>> x_ptr,
-                    SolverOptions options)
-        : Base(func, x_ptr), m_options(options)
+                    std::shared_ptr<const Vector<double>> x_ptr)
+        : Base(func, x_ptr)
     {}
 
 
-    GradInfo gradient(Vector<double>& output, double residual) const override
+    GradInfo gradient(Vector<double>& output) const override
     {
         dealii::Timer timer;
         GradInfo info{};
@@ -139,8 +117,7 @@ public:
 
 
         timer.start();
-        kernels::grad_energy_adaptive(with_tol(A_inv, AbsTol{residual * m_options.tol_inner_res}),
-            this->m_func.get_A(), this->m_func.get_M(), *(this->x_ptr), output);
+        kernels::grad_energy_adaptive(A_inv, this->m_func.get_A(), this->m_func.get_M(), *(this->x_ptr), output);
 
         info.num_iter     = A_inv.control().last_step();
         info.tolerance    = A_inv.control().tolerance();
@@ -149,9 +126,6 @@ public:
         timer.stop();
         return info;
     }
-
-private:
-    SolverOptions m_options;
 };
 
 
@@ -164,18 +138,12 @@ public:
     using Functional = typename Base::Functional;
 
     FrobeniusIteration(Functional &func,
-                       std::shared_ptr<const Vector<double>> x_ptr,
-                       SolverOptions = {})
+                       std::shared_ptr<const Vector<double>> x_ptr)
         : Base(func, x_ptr)
     {}
 
-    // override from base, no matrix inversions (tolerance) needed
+    // no matrix inversions (tolerance) needed
     GradInfo gradient(Vector<double>& output) const final
-    {
-        return gradient(output, -1.0);
-    }
-
-    GradInfo gradient(Vector<double>& output, double) const override
     {
         dealii::Timer timer;
         GradInfo info{};

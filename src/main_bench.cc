@@ -142,7 +142,7 @@ int main(int argc, char* argv[])
                         // New Architecture Pipeline
                         auto gp_func = builder[ref]->get_eval(options.beta, options_slv_level[ref]);
                         UnitMassSphere<OperatorType> manifold(gp_func.get_M());
-                        EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(gp_func, options_slv_level[ref]);
+                        EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(gp_func);
 
                         GradientDescent solver(oracle, oracle.get_residual(), manifold, options_gd_level[ref]);
                         ConvergenceTableObserver<CycleInfo> conv_observer;
@@ -173,7 +173,7 @@ int main(int argc, char* argv[])
 
                 auto gp_func = builder[ref_max]->get_eval(options.beta, options_slv_level[ref_max]);
                 UnitMassSphere<OperatorType> manifold(gp_func.get_M());
-                EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(gp_func, options_slv);
+                EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(gp_func);
 
                 GradientDescent solver(oracle, oracle.get_residual(), manifold, options_gd);
                 ConvergenceTableObserver<CycleInfo> conv_observer;

@@ -77,11 +77,10 @@ std::optional<Config> parse_options(int argc, char* argv[])
 SolverOptions solver_options()
 {
     SolverOptions options{};
-    options.solver        = SolverMethod::CG;
-    options.max_inner     = 2000;
-    options.precond       = Precondition::NONE;
-    options.tol_inner     = 1e-12;
-    options.tol_inner_res = 1e-10;
+    options.solver    = SolverMethod::CG;
+    options.max_inner = 2000;
+    options.precond   = Precondition::NONE;
+    options.tol_inner = 1e-12;
     return options;
 }
 
@@ -99,12 +98,10 @@ void check_coherence(CheckReport& report, const std::string& name, const Config&
                      const VectorTransportBase& vector_transport)
 {
     using System = GrossPitaevskiiSystem<dim>;
-    const SolverOptions options = solver_options();
-
-    Tilt<System> T_fine(func_f, options), T_coarse(func_c, options);
+    Tilt<System> T_fine(func_f), T_coarse(func_c);
     CoarseOracleBase model(T_fine, T_coarse, manifold_c, point_transfer, vector_transport);
-    Coarse<System>  q(model, options);
-    CoarseA<System> q_A(model, options);
+    Coarse<System>  q(model);
+    CoarseA<System> q_A(model);
 
     // Own engine per check: its trials do not depend on the draws of other checks
     Engine engine(config.gpe.seed);
@@ -184,8 +181,8 @@ int main(int argc, char* argv[])
 
             ModelBuilder<System> builder_c(potential::Square<dim>(), config->gpe, config->level - 1);
             ModelBuilder<System> builder_f(potential::Square<dim>(), config->gpe, config->level);
-            Functional func_c(builder_c.get_system(), config->gpe.beta, solver_options());
-            Functional func_f(builder_f.get_system(), config->gpe.beta, solver_options());
+            Functional func_c(builder_c.get_system(), config->gpe.beta, solver_options(), solver_options());
+            Functional func_f(builder_f.get_system(), config->gpe.beta, solver_options(), solver_options());
 
             const Operator& M_c = func_c.get_M();
             const Operator& M_f = func_f.get_M();

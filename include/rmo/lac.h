@@ -1,12 +1,9 @@
 #ifndef RMO_LAC_H
 #define RMO_LAC_H
-// Upper bound on the inner-solver tolerance (loosest allowed), applied with
-// std::min: the actual tolerance is never larger than this, i.e. the inner
-// solve is always at least this accurate.
-#define SOLVER_MAX_TOL 1e-2
 
 #include "option_types.h"
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -32,8 +29,11 @@
  * InverseMatrix (one Krylov solve per application), PreconditionInverse (solver and preconditioner selected
  * by SolverOptions).
  *
- * Inner tolerance: `vmult(dst, rhs)` uses `SolverOptions::tol_inner` relative to the norm of rhs,
- * `vmult(dst, rhs, AbsTol{t})` the absolute tolerance t; both capped at SOLVER_MAX_TOL.
+ * Inner tolerance: `vmult(dst, rhs)` stops at \f$ \| rhs - A \, dst \|_2 \le \mathrm{tol} \, \| rhs \|_2 \f$ with
+ * tol = `SolverOptions::tol_inner` in (0, 1), `vmult(dst, rhs, AbsTol{t})` at the absolute tolerance t > 0.
+ * GMRES runs with right preconditioning, so that it measures this residual. MINRES with a preconditioner \f$ P \f$
+ * measures \f$ \sqrt{r^\top P^{-1} r} \f$ for \f$ r = rhs - A \, dst \f$ instead: the tolerance then bounds that
+ * norm, and the solve returns \f$ dst = 0 \f$ when \f$ \sqrt{rhs^\top P^{-1} rhs} \le \mathrm{tol} \, \| rhs \|_2 \f$.
  */
 namespace rmo
 {
@@ -254,7 +254,7 @@ public:
         , m_method(options.solver)
         , m_max_iter(options.max_inner)
         , m_reltol(options.tol_inner)
-        , m_control(m_max_iter, SOLVER_MAX_TOL)
+        , m_control(m_max_iter, 0.0)
     {}
 
     /**
@@ -268,10 +268,12 @@ public:
         solve(matrix, dst, rhs, tol.value);
     }
 
-    /** @brief As above, with the relative tolerance `SolverOptions::tol_inner`. */
+    /** @brief As above, with the relative tolerance `SolverOptions::tol_inner`, which must lie in (0, 1). */
     template <typename VectorType>
     void vmult(const OperatorType& matrix, VectorType &dst, const VectorType &rhs) const
     {
+        AssertThrow(m_reltol > 0 && m_reltol < 1,
+                    dealii::ExcMessage("relative inner tolerance must lie in (0, 1), got " + std::to_string(m_reltol)));
         solve(matrix, dst, rhs, m_reltol * rhs.l2_norm());
     }
 
@@ -300,13 +302,16 @@ private:
     void solve(const OperatorType& matrix, VectorType &dst, const VectorType &rhs, const double tol) const
     {
         dst = 0.0;
-        m_control = SolverControl(m_max_iter, std::min(tol, SOLVER_MAX_TOL));
+        m_control = SolverControl(m_max_iter, tol);
 
         // TODO: continue on a partial solve with diagnostic, instead of throwing an exception
         switch (m_method) {
             case SolverMethod::GMRES:
                 {
-                    dealii::SolverGMRES<VectorType> solver(m_control);
+                    // Right preconditioning: the stopping criterion measures rhs - A dst (left: P^{-1} of it)
+                    typename dealii::SolverGMRES<VectorType>::AdditionalData data;
+                    data.right_preconditioning = true;
+                    dealii::SolverGMRES<VectorType> solver(m_control, data);
                     solver.solve(matrix, dst, rhs, m_precond);
                 }
                 break;
@@ -478,7 +483,7 @@ private:
     mutable SolverControl m_control;
 };
 
-//! An inverse with a fixed tolerance, for code that calls `vmult(dst, rhs)` (the kernels). Holds a reference.
+//! An inverse with a fixed tolerance, for code that calls `vmult(dst, rhs)`. Holds a reference.
 template <typename Inverse>
 struct WithTolerance
 {
