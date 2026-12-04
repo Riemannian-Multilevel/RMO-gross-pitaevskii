@@ -3,6 +3,7 @@
 
 #include <rmo/lac.h>
 #include <rmo/gpe/gpe.h>
+#include <rmo/gpe/kernels.h>
 #include <rmo/gpe/manifold.h>
 
 #include <rmo/ropt/metric.h>
@@ -17,84 +18,6 @@
  */
 namespace rmo::gpe
 {
-
-namespace kernels
-{
-
-/**
- * @brief Residual of the tilted Gross-Pitaevskii eigenvalue problem.
- *
- * \f[ r = A x - g - \lambda M x, \qquad \lambda = \frac{x^\top (A x - g)}{x^\top M x} \f]
- *
- * The tilt @p g is the linear term of a coarse model, see GrossPitaevskiiCoarseResidual.
- *
- * @param A The state-dependent total linear operator (\f$A_x\f$).
- * @param M The mass matrix (\f$M\f$).
- * @param x The current state vector.
- * @param g The linear (tilt) term.
- */
-template <typename MatrixType>
-Vector<double> eigen_residual(const MatrixType& A, const MatrixType& M, const Vector<double>& x,
-                              const Vector<double>& g)
-{
-    Vector<double> Mx(x.size());
-    M.vmult(Mx, x);
-    const double mass = x * Mx;
-
-    Vector<double> Ax(x.size());
-    A.vmult(Ax, x);
-    const double lambda = (x * Ax - x * g) / mass;  // (tilted) Rayleigh quotient
-
-    Vector<double> r(Ax);
-    r.add(-1.0, g);
-    r.add(-lambda, Mx);
-
-    return r;
-}
-
-/**
- * @brief Residual of the Gross-Pitaevskii eigenvalue problem, \f$ r = A x - \lambda M x \f$ with the
- * Rayleigh quotient \f$ \lambda = x^\top A x / x^\top M x \f$.
- */
-template <typename MatrixType>
-Vector<double> eigen_residual(const MatrixType& A, const MatrixType& M, const Vector<double>& x)
-{
-    Vector<double> Mx(x.size());
-    M.vmult(Mx, x);
-    const double mass = x * Mx;
-
-    Vector<double> Ax(x.size());
-    A.vmult(Ax, x);
-    const double lambda = x * Ax / mass;  // Rayleigh quotient
-
-    Vector<double> r(Ax);
-    r.add(-lambda, Mx);
-
-    return r;
-}
-
-/**
- * @brief Residual of the coarse model \f$ E(x) - \langle w, R_y^{-1}(x) \rangle_G \f$: eigen_residual() with the
- * tilt \f$ g = \mathrm{D}R_y^{-1}(x)^\top G w \f$ (ellipsoid::retract_inv_diff_by_norm_transpose()), the Euclidean
- * gradient of the correction term.
- *
- * @param metric The metric \f$ G \f$ of the correction term.
- */
-template <typename MatrixType>
-Vector<double> coarse_eigen_residual(const MatrixType& A, const MatrixType& M, const MetricBase& metric,
-                                     const Vector<double>& y, const Vector<double>& w, const Vector<double>& x)
-{
-    Vector<double> Gw(x.size());
-    metric.apply(Gw, w);
-
-    Vector<double> grad_tilt(x.size());
-    ellipsoid::retract_inv_diff_by_norm_transpose(M, y, x, Gw, grad_tilt);
-
-    return eigen_residual(A, M, x, grad_tilt);
-}
-
-} // namespace kernels
-
 
 /** @brief M-norm of kernels::eigen_residual() with the operators \f$ A(x) \f$ and \f$ M \f$ of the functional. */
 template <typename System>
@@ -161,7 +84,10 @@ private:
         const Operator& M = m_func.get_M();
         const Operator& A = m_func.get_A();
 
-        return kernels::coarse_eigen_residual(A, M, m_model.metric(), state.y, state.w, x);
+        Vector<double> Gw(state.w.size());
+        m_model.metric().apply(Gw, state.w);
+
+        return kernels::coarse_eigen_residual(A, M, state.y, Gw, x);
     }
 
     const CoarseOracleBase& m_model;

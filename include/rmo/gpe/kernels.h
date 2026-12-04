@@ -7,8 +7,9 @@
 
 /**
  * @file
- * @brief Numerical kernels of the Gross-Pitaevskii oracles: Riemannian gradients on the unit-mass sphere, and value,
- * directional derivative and gradient of the coarse models. The eigenvalue residuals are in residual.h.
+ * @brief Numerical kernels of the Gross-Pitaevskii oracles: eigenvalue residuals, Riemannian gradients on the
+ * unit-mass sphere, and value, directional derivative and gradient of the coarse models. The M-norms of the
+ * residuals, which the solvers report and stop on, are in residual.h.
  *
  * Arguments: the state `x` (coarse models: the variable `zeta`), the mass matrix `M`, the operator
  * \f$ A = A(x) \f$ and the inverse operators of \f$ M \f$ and \f$ A \f$ (any types with `vmult`), and the result.
@@ -22,6 +23,79 @@
  */
 namespace rmo::gpe::kernels
 {
+
+// -------------------------------------------------------------------------
+// Eigenvalue residuals
+// -------------------------------------------------------------------------
+/**
+ * @brief Residual of the tilted Gross-Pitaevskii eigenvalue problem.
+ *
+ * \f[ r = A x - g - \lambda M x, \qquad \lambda = \frac{x^\top (A x - g)}{x^\top M x} \f]
+ *
+ * The tilt @p g is the linear term of a coarse model, see coarse_eigen_residual().
+ *
+ * @param A The state-dependent total linear operator (\f$A_x\f$).
+ * @param M The mass matrix (\f$M\f$).
+ * @param x The current state vector.
+ * @param g The linear (tilt) term.
+ */
+template <typename MatrixType>
+Vector<double> eigen_residual(const MatrixType& A, const MatrixType& M, const Vector<double>& x,
+                              const Vector<double>& g)
+{
+    Vector<double> Mx(x.size());
+    M.vmult(Mx, x);
+    const double mass = x * Mx;
+
+    Vector<double> Ax(x.size());
+    A.vmult(Ax, x);
+    const double lambda = (x * Ax - x * g) / mass;  // (tilted) Rayleigh quotient
+
+    Vector<double> r(Ax);
+    r.add(-1.0, g);
+    r.add(-lambda, Mx);
+
+    return r;
+}
+
+/**
+ * @brief Residual of the Gross-Pitaevskii eigenvalue problem, \f$ r = A x - \lambda M x \f$ with the
+ * Rayleigh quotient \f$ \lambda = x^\top A x / x^\top M x \f$.
+ */
+template <typename MatrixType>
+Vector<double> eigen_residual(const MatrixType& A, const MatrixType& M, const Vector<double>& x)
+{
+    Vector<double> Mx(x.size());
+    M.vmult(Mx, x);
+    const double mass = x * Mx;
+
+    Vector<double> Ax(x.size());
+    A.vmult(Ax, x);
+    const double lambda = x * Ax / mass;  // Rayleigh quotient
+
+    Vector<double> r(Ax);
+    r.add(-lambda, Mx);
+
+    return r;
+}
+
+/**
+ * @brief Residual of the coarse model \f$ E(x) - \langle w, R_y^{-1}(x) \rangle_G \f$: eigen_residual() with the
+ * tilt \f$ g = \mathrm{D}R_y^{-1}(x)^\top G w \f$ (ellipsoid::retract_inv_diff_by_norm_transpose()), the Euclidean
+ * gradient of the correction term.
+ *
+ * @param Gw The correction \f$ w \f$ with the metric \f$ G \f$ of the correction term applied.
+ */
+template <typename MatrixType>
+Vector<double> coarse_eigen_residual(const MatrixType& A, const MatrixType& M,
+                                     const Vector<double>& y, const Vector<double>& Gw, const Vector<double>& x)
+{
+    Vector<double> grad_tilt(x.size());
+    ellipsoid::retract_inv_diff_by_norm_transpose(M, y, x, Gw, grad_tilt);
+
+    return eigen_residual(A, M, x, grad_tilt);
+}
+
 
 // -------------------------------------------------------------------------
 // Riemannian gradients (fine level)

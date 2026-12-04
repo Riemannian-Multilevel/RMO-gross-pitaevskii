@@ -364,7 +364,9 @@ public:
     [[nodiscard]] Vector<double> residual(const Vector<double>& x) const override
     {
         const auto& f = this->sphere.functional();
-        return kernels::coarse_eigen_residual(f.get_A(), f.get_M(), model.tilt_metric(), phi, w, x);
+        Vector<double> Gw(w.size());
+        model.tilt_metric().apply(Gw, w);
+        return kernels::coarse_eigen_residual(f.get_A(), f.get_M(), phi, Gw, x);
     }
 
 private:
