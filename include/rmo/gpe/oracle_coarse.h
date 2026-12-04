@@ -88,13 +88,14 @@ public:
         GradInfo info{};
 
 
+        const unsigned long steps = M_inv_coarse.n_steps();
         timer.start();
         const auto& coarse_step = this->m_model.get_state();
 
         kernels::coarse_mass_grad(M_coarse, M_inv_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, output);
         timer.stop();
 
-        info.num_iter = M_inv_coarse.control().last_step();
+        info.num_iter = M_inv_coarse.n_steps() - steps;
         info.tolerance = M_inv_coarse.control().tolerance();
         info.elapsed_time = timer.cpu_time();
 
@@ -181,6 +182,7 @@ public:
         GradInfo info{};
 
 
+        const unsigned long steps = A_inv_coarse.n_steps();
         timer.start();
         const auto& coarse_step = this->m_model.get_state();
 
@@ -188,7 +190,7 @@ public:
                                                   output);
         timer.stop();
 
-        info.num_iter = A_inv_coarse.control().last_step();
+        info.num_iter = A_inv_coarse.n_steps() - steps;
         info.tolerance = A_inv_coarse.control().tolerance();
         info.elapsed_time = timer.cpu_time();
 
@@ -362,6 +364,7 @@ public:
         GradInfo info{};
 
 
+        const unsigned long steps = A_inv_coarse.n_steps();
         timer.start();
         const auto& coarse_step = this->m_model.get_state();
 
@@ -369,7 +372,7 @@ public:
                                                        x, coarse_step.y, coarse_step.Gw, output);
         timer.stop();
 
-        info.num_iter = A_inv_coarse.control().last_step();
+        info.num_iter = A_inv_coarse.n_steps() - steps;
         info.tolerance = A_inv_coarse.control().tolerance();
         info.elapsed_time = timer.cpu_time();
 

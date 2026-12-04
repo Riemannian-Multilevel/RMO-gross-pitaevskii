@@ -4,7 +4,6 @@
 #include <rmo/lac.h>
 #include <rmo/gpe/gpe.h>
 #include <rmo/gpe/kernels.h>
-#include <rmo/gpe/manifold.h>
 
 #include <rmo/ropt/metric.h>
 #include <rmo/ropt/oracle_coarse.h>

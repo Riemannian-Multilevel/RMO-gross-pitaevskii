@@ -81,10 +81,11 @@ public:
         InverseM& M_inv = this->m_func.get_M_inv();
 
 
+        const unsigned long steps = M_inv.n_steps();
         timer.start();
         kernels::grad_mass(M_inv, this->m_func.get_A(), this->m_func.get_M(), *(this->x_ptr), output);
 
-        info.num_iter     = M_inv.control().last_step();
+        info.num_iter     = M_inv.n_steps() - steps;
         info.tolerance    = M_inv.control().tolerance();
         info.elapsed_time = timer.cpu_time();
 
@@ -116,10 +117,11 @@ public:
         InverseA& A_inv = this->m_func.get_A_inv();
 
 
+        const unsigned long steps = A_inv.n_steps();
         timer.start();
         kernels::grad_energy_adaptive(A_inv, this->m_func.get_A(), this->m_func.get_M(), *(this->x_ptr), output);
 
-        info.num_iter     = A_inv.control().last_step();
+        info.num_iter     = A_inv.n_steps() - steps;
         info.tolerance    = A_inv.control().tolerance();
         info.elapsed_time = timer.cpu_time();
 

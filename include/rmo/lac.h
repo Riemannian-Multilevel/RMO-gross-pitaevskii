@@ -431,6 +431,9 @@ public:
     /** @brief Solver statistics of the last solve. */
     const SolverControl& control() const { return m_control; }
 
+    /** @brief Krylov iterations of all solves so far; the difference over a block of code counts its iterations. */
+    unsigned long n_steps() const { return m_n_steps; }
+
 
 private:
     //! @p tol: absent for the relative tolerance `SolverOptions::tol_inner`.
@@ -464,6 +467,7 @@ private:
             inv.vmult(dst, src);
         }
         m_control = inv.control();
+        m_n_steps += m_control.last_step();
     }
 
     const OperatorType &m_op;
@@ -476,6 +480,7 @@ private:
 
     // Stores the state of the most recent solve_with() call
     mutable SolverControl m_control;
+    mutable unsigned long m_n_steps = 0;
 };
 
 //! An inverse with a fixed tolerance, for code that calls `vmult(dst, rhs)` (the kernels). Holds a reference.
