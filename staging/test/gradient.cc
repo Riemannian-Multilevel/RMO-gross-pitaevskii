@@ -9,7 +9,10 @@
  * the normal part of the gradient and difference quotients of \f$ f \f$ along \f$ v \f$.
  *
  * The eigenvalue residual \f$ r \f$ of each problem is checked against the gradient:
- * \f$ r^\top v = \langle \grad f(x), v \rangle_x \f$.
+ * \f$ r^\top v = \langle \grad f(x), v \rangle_x \f$. The Euclidean derivative \f$ d \f$ is checked against a central
+ * difference along a direction \f$ u \f$ that is not tangent: \f$ d^\top u = \mathrm{D}f(x)[u] \f$.
+ *
+ * The coarse models are checked to be independent of a multiple of \f$ M \phi \f$ in the correction \f$ G w \f$.
  *
  * The Taylor errors are written to `checkgradient_<problem>_<dim>d_<trial>.dat` (columns \f$ t \f$, error; without
  * `_<trial>` for a single trial).
@@ -150,12 +153,16 @@ double taylor_slope(const std::vector<double>& t, const std::vector<double>& err
     return linear_piece_slope(log_t, log_error);
 }
 
+//! Bound on TrialResult::differential_err, which contains the error of the central difference
+constexpr double DIFFERENTIAL_TOL = 1e-8;
+
 struct TrialResult
 {
     double grad_v;       ///< <grad f(x), v>_x
     double residual_v;   ///< r^T v for the eigenvalue residual r at x, equal to grad_v
     double residual_err; ///< |r^T v - <grad f(x), v>_x| / (|r|_2 |v|_2)
     double fd_central;   ///< Df(x)[v] by a central difference
+    double differential_err; ///< |d^T u - Df(x)[u]| / (|d|_2 |u|_2) for the Euclidean derivative d and u = v + x
     double normal_part;  ///< |grad f(x) - Pi_x grad f(x)|_x / |grad f(x)|_x, not seen by the Taylor error
     double slope;        ///< slope of the Taylor error, 2 for a correct gradient
     std::vector<double> t, taylor_error;
@@ -199,6 +206,14 @@ public:
 
         // h ~ eps^(1/3) balances truncation and round-off
         r.fd_central = central_difference([this](const auto& z) { return value(z); }, x, v, 1e-5);
+        sphere.update(x);
+
+        // Euclidean derivative along u = v + x, which leaves the sphere to first order
+        const Vector<double> d = problem.differential(x);
+        Vector<double> u(v);
+        u += x;
+        const double fd_u = central_difference([this](const auto& z) { return value(z); }, x, u, 1e-5);
+        r.differential_err = std::abs(d * u - fd_u) / (d.l2_norm() * u.l2_norm());
         sphere.update(x);
 
         Vector<double> g_tangent(n), g_normal(g);
@@ -279,6 +294,7 @@ void check_problem(CheckReport& report, ConstrainedSphere<dim>& sphere, Gradient
     double slope_max = -std::numeric_limits<double>::infinity();
     double max_normal = 0.0;
     double max_residual_err = 0.0;
+    double max_differential_err = 0.0;
 
     for (unsigned trial = 0; trial < config.n_trials; trial++) {
         const TrialResult r = check.trial();
@@ -287,6 +303,7 @@ void check_problem(CheckReport& report, ConstrainedSphere<dim>& sphere, Gradient
         slope_max = std::max(slope_max, r.slope);
         max_normal = std::max(max_normal, r.normal_part);
         max_residual_err = std::max(max_residual_err, r.residual_err);
+        max_differential_err = std::max(max_differential_err, r.differential_err);
     }
     std::cout << "\n" << name << "\n";
     log.write_table(std::cout);
@@ -294,6 +311,8 @@ void check_problem(CheckReport& report, ConstrainedSphere<dim>& sphere, Gradient
     report.check(max_normal < 1e-8, name + ": gradient is tangent", "max |normal part| / |grad| " + sci(max_normal));
     report.check(max_residual_err < 1e-8, name + ": residual matches gradient",
                  "max |<res, v> - <grad, v>| / (|res| |v|) " + sci(max_residual_err));
+    report.check(max_differential_err < DIFFERENTIAL_TOL, name + ": differential matches the difference quotient",
+                 "max |d^T u - fd| / (|d| |u|) " + sci(max_differential_err));
 
     // Only a slope below 2 fails: above 2, the second-order term happens to vanish along v
     const std::string detail = fmt::format("slope in [{:.4f}, {:.4f}]", slope_min, slope_max);
@@ -302,6 +321,51 @@ void check_problem(CheckReport& report, ConstrainedSphere<dim>& sphere, Gradient
     } else {
         report.info(name + ": Taylor error", detail);
     }
+}
+
+/**
+ * @brief The coarse models depend on \f$ G w \f$ only through its action on the tangent space at \f$ \phi \f$:
+ * value, gradient and residual must not change when a multiple of \f$ M \phi \f$ is added.
+ */
+template <int dim, template <int> class Model, template <int> class Metric>
+void check_shift_invariance(CheckReport& report, ConstrainedSphere<dim>& sphere,
+                            CoarseProblem<dim, Model, Metric>&& problem, const std::string& name,
+                            const Config& config)
+{
+    Engine engine(config.gpe.seed);
+    NormalDistribution normal(engine);
+    const unsigned n = sphere.n_dofs();
+    double max_value = 0.0, max_grad = 0.0, max_res = 0.0;
+
+    for (unsigned trial = 0; trial < config.n_trials; trial++) {
+        problem.sample_parameters(normal);
+
+        Vector<double> x(n);
+        problem.random_point(x, normal);
+        sphere.make_admissible(x);
+        sphere.update(x);
+
+        const double value = problem.value(x);
+        Vector<double> grad(n);
+        problem.gradient(x, grad);
+        const Vector<double> res = problem.residual(x);
+
+        problem.shift_correction(10.0);
+
+        Vector<double> grad_shifted(n);
+        problem.gradient(x, grad_shifted);
+        grad_shifted -= grad;
+        Vector<double> res_shifted = problem.residual(x);
+        res_shifted -= res;
+
+        max_value = std::max(max_value, std::abs(problem.value(x) - value) / std::abs(value));
+        max_grad  = std::max(max_grad, grad_shifted.l2_norm() / grad.l2_norm());
+        max_res   = std::max(max_res, res_shifted.l2_norm() / res.l2_norm());
+    }
+    report.check(max_value < 1e-10 && max_grad < 1e-8 && max_res < 1e-10,
+                 name + ": independent of a multiple of M phi in G w",
+                 fmt::format("max relative change: value {}, gradient {}, residual {}",
+                             sci(max_value), sci(max_grad), sci(max_res)));
 }
 
 } // namespace
@@ -343,6 +407,15 @@ int main(int argc, char* argv[])
                           "coarse_mass_energy", *config);
             check_problem(report, sphere, CoarseProblem<dim, FrobeniusModel, EnergyAdaptive>(sphere, w),
                           "coarse_frob_energy", *config);
+
+            check_shift_invariance(report, sphere, CoarseProblem<dim, MassModel, Mass>(sphere, w),
+                                   "coarse_mass", *config);
+            check_shift_invariance(report, sphere, CoarseProblem<dim, FrobeniusModel, Frobenius>(sphere, w),
+                                   "coarse_frob", *config);
+            check_shift_invariance(report, sphere, CoarseProblem<dim, MassModel, EnergyAdaptive>(sphere, w),
+                                   "coarse_mass_energy", *config);
+            check_shift_invariance(report, sphere, CoarseProblem<dim, FrobeniusModel, EnergyAdaptive>(sphere, w),
+                                   "coarse_frob_energy", *config);
         });
     });
 }

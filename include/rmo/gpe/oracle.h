@@ -55,9 +55,10 @@ public:
         return m_func.value(x);
     }
 
-    [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
+    //! \f$ A(x) x \f$
+    void differential(const Vector<double>& x, Vector<double>& output) const override
     {
-        return m_func.directional_derivative(x, z);
+        m_func.gradient(x, output);
     }
 
     [[nodiscard]] unsigned n_dofs() const override

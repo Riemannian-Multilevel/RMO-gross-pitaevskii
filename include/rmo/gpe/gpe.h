@@ -440,15 +440,6 @@ public:
         return x * Ax;
     }
 
-    /** @brief \f$ (A(x) x)^\top z \f$ */
-    double directional_derivative(const Vector<double>& x, const Vector<double>& z) const
-    {
-        Vector<double> Ax(x.size());
-        A.vmult(Ax, x);
-
-        return Ax * z;
-    }
-
     /** @brief Euclidean gradient \f$ A(x) x \f$. */
     void gradient(const Vector<double>& x, Vector<double>& output) const
     {
