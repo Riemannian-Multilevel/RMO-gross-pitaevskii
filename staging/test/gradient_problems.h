@@ -191,7 +191,7 @@ public:
     void gradient(const EnergyAdaptive<dim>&, const Vector<double>& x, const Vector<double>& phi,
                   const Vector<double>& w, Vector<double>& g) const
     {
-        kernels::coarse_mass_grad_energy_adaptive(f.get_M(), f.get_A_inv(), x, phi, w, g);
+        kernels::coarse_mass_grad_energy_adaptive(f.get_M(), f.get_A_inv(), f.get_A(), x, phi, w, g);
     }
 
 private:

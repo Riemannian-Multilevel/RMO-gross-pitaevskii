@@ -203,7 +203,7 @@ public:
         const auto& coarse_step = this->m_model.get_state();
 
         kernels::coarse_mass_grad_energy_adaptive(M_coarse, with_tol(A_inv_coarse, AbsTol{residual * options.tol_inner_res}),
-            x, coarse_step.y, coarse_step.w, output);
+            A_coarse, x, coarse_step.y, coarse_step.w, output);
         timer.stop();
 
         info.num_iter = A_inv_coarse.control().last_step();

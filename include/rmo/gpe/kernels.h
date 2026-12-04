@@ -238,7 +238,14 @@ double coarse_frobenius_dir_deriv(const Vector<double>& zeta,
 }
 
 // TODO: output directional derivative and riemannian gradient separately ("metric-free" line search)
-/** @brief Riemannian gradient of the M-metric coarse model in the M-metric. */
+/**
+ * @brief Riemannian gradient of the M-metric coarse model in the M-metric, \f$ M^{-1} r \f$ with the residual
+ * \f$ r \f$ of coarse_eigen_residual() for \f$ G w = M w \f$.
+ *
+ * One solve with \f$ r \f$, which vanishes at the critical points of the coarse model: a relative tolerance of
+ * @p M_inv bounds the error relative to the gradient. A solve with \f$ A \zeta - (\zeta^\top A \zeta) M \zeta \f$
+ * and the correction term subtracted afterwards would not: that right-hand side does not vanish.
+ */
 template <typename MatrixType, typename InverseMatrixType>
 void coarse_mass_grad(const MatrixType& M,
                       const InverseMatrixType& M_inv,
@@ -248,40 +255,42 @@ void coarse_mass_grad(const MatrixType& M,
                       const Vector<double>& w,
                       Vector<double>& dst)
 {
-    Vector<double> Mz(zeta.size());
-    M.vmult(Mz, zeta);
+    Vector<double> Mw(w.size());
+    M.vmult(Mw, w);
 
-    Vector<double> Az(zeta.size());
-    A.vmult(Az, zeta);
-    Az.add(-(zeta * Az), Mz);
-    M_inv.vmult(dst, Az);
-
-    Vector<double> invRet(zeta.size());
-    metric::mass::retract_inv_diff_by_norm_adjoint(M, phi, zeta, w, invRet);
-
-    dst.add(-1.0, invRet);
+    const Vector<double> r = coarse_eigen_residual(A, M, phi, Mw, zeta);
+    M_inv.vmult(dst, r);
 }
 
 // TODO: output directional derivative and riemannian gradient separately ("metric-free" line search)
 //       tag- or class-based metric selection
-/** @brief Riemannian gradient of the M-metric coarse model in the energy-adaptive metric. */
+/**
+ * @brief Riemannian gradient of the M-metric coarse model in the energy-adaptive metric,
+ * \f$ \Pi_A(A^{-1} r) \f$ with the residual \f$ r \f$ of coarse_eigen_residual() for \f$ G w = M w \f$ and the
+ * \f$ A \f$-orthogonal projection \f$ \Pi_A \f$ onto \f$ T_\zeta \mathcal{S} \f$
+ * (metric::energy::project_onto_tangent_space()).
+ *
+ * Equal to \f$ \Pi_A(\zeta - A^{-1} \mathrm{D}R_\phi^{-1}(\zeta)^\top M w) \f$: \f$ A^{-1} r \f$ differs from
+ * \f$ \zeta - A^{-1} \mathrm{D}R_\phi^{-1}(\zeta)^\top M w \f$ by a multiple of \f$ A^{-1} M \zeta \f$, which
+ * \f$ \Pi_A \f$ removes. Both solves then have errors relative to the gradient: \f$ r \f$ vanishes at the critical
+ * points of the coarse model, and the error of \f$ A^{-1} M \zeta \f$ enters with the factor
+ * \f$ \zeta^\top M A^{-1} r \f$.
+ */
 template <typename MatrixType, typename InverseMatrixType>
-void coarse_mass_grad_energy_adaptive(const MatrixType& M, const InverseMatrixType& A_inv,
+void coarse_mass_grad_energy_adaptive(const MatrixType& M, const InverseMatrixType& A_inv, const MatrixType& A,
                                       const Vector<double>& zeta,
                                       const Vector<double>& phi,
                                       const Vector<double>& w,
                                       Vector<double>& dst)
 {
-    Vector<double> invRet(zeta.size());
-    metric::mass::retract_inv_diff_by_norm_adjoint(M, phi, zeta, w, invRet);
-    M.vmult(dst, invRet);
+    Vector<double> Mw(w.size());
+    M.vmult(Mw, w);
 
-    Vector<double> invAz(zeta.size());
-    A_inv.vmult(invAz, dst);
-    invAz *= -1.0;
-    invAz.add(1.0, zeta);
+    const Vector<double> r = coarse_eigen_residual(A, M, phi, Mw, zeta);
+    Vector<double> Ainv_r(zeta.size());
+    A_inv.vmult(Ainv_r, r);
 
-    metric::energy::project_onto_tangent_space(A_inv, zeta, M, invAz, dst);
+    metric::energy::project_onto_tangent_space(A_inv, zeta, M, Ainv_r, dst);
 }
 
 // Frobenius gradient of the Frobenius coarse model
