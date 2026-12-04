@@ -184,8 +184,8 @@ int main(int argc, char* argv[])
 
             ModelBuilder<System> builder_c(potential::Square<dim>(), config->gpe, config->level - 1);
             ModelBuilder<System> builder_f(potential::Square<dim>(), config->gpe, config->level);
-            Functional func_c(builder_c.get_system(), config->gpe.beta, solver_options());
-            Functional func_f(builder_f.get_system(), config->gpe.beta, solver_options());
+            Functional func_c(builder_c.get_system(), config->gpe.beta, solver_options(), solver_options());
+            Functional func_f(builder_f.get_system(), config->gpe.beta, solver_options(), solver_options());
 
             const Operator& M_c = func_c.get_M();
             const Operator& M_f = func_f.get_M();

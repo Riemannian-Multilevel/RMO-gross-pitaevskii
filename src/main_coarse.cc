@@ -110,7 +110,7 @@ public:
     {
         // 1. Build Physics and Manifold for the single level
         objective = std::make_shared<Functional>(
-            builder->get_system(), options.beta, options_slv
+            builder->get_system(), options.beta, options_slv, with_tol_inner(options_slv, options.tol_inner_A)
         );
         manifold = std::make_shared<UnitMassSphere<Operator>>(
             objective->get_M()
@@ -215,7 +215,8 @@ public:
             // Use shared_ptr to safely store objects with reference members
             // (default copy assignment operator for MGLevelObject)
             objective_mg[l] = std::make_shared<Functional>(
-                builders_mg[l]->get_system(), options.beta, options_solver_mg[l]
+                builders_mg[l]->get_system(), options.beta, options_solver_mg[l],
+                with_tol_inner(options_solver_mg[l], options.tol_inner_A)
             );
             manifold_mg[l] = std::make_shared<UnitMassSphere<Operator>>(
                 objective_mg[l]->get_M()

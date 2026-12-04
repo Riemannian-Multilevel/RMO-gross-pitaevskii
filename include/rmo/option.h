@@ -262,7 +262,7 @@ namespace gpe
 {
 
 BOOST_DESCRIBE_STRUCT(GPE_Options, (),
-    (dimension, degree, radius, beta, order, bc, mesh_kind, initial, initial_arg, seed));
+    (dimension, degree, radius, beta, order, bc, mesh_kind, initial, initial_arg, seed, tol_inner_A));
 BOOST_DESCRIBE_ENUM(Potential, ZERO, CONSTANT, SQUARE, OPTICAL_LATTICE, EXPRESSION);
 BOOST_DESCRIBE_ENUM(InitialValue, CONSTANT, COSINE, RANDOM);
 BOOST_DESCRIBE_STRUCT(CoarseModelOptions, (),
@@ -299,7 +299,9 @@ inline po::options_description gpe_cli_options() {
         ("initial-arg", po::value<std::string>()->default_value(""),
             "value (constant, default 1) or bump radius (cosine, default --radius)")
         ("seed", po::value<unsigned>()->default_value(default_seed),
-            "seed of the random number generator");
+            "seed of the random number generator")
+        ("tol-inner-a", po::value<double>()->default_value(1e-2),
+            "tolerance of the solves with A, relative to the right-hand side (other solves: --tol-inner)");
     return d;
 }
 
@@ -349,6 +351,7 @@ inline void apply_gpe_options(const po::variables_map& vm, GPE_Options& options)
     options.dimension = vm["dimension"].as<int>();
     options.beta      = vm["beta"].as<double>();
     options.radius    = vm["radius"].as<double>();
+    options.tol_inner_A = vm["tol-inner-a"].as<double>();
 }
 
 

@@ -84,6 +84,7 @@ struct DescentOptions
     } ls;
 };
 
+// Options of one inner solver. A problem can give one of its systems another tolerance, see with_tol_inner()
 struct SolverOptions
 {
     unsigned int max_inner;     // maximum sparse solver iterations
@@ -92,6 +93,13 @@ struct SolverOptions
     SolverMethod solver;        // method for solving sparse linear equations
     Precondition precond;       // preconditioner for solving sparse linear equations
 };
+
+//! @p options with the relative tolerance @p tol_inner, for the inner solver of one system
+inline SolverOptions with_tol_inner(SolverOptions options, const double tol_inner)
+{
+    options.tol_inner = tol_inner;
+    return options;
+}
 
 struct MG_Options
 {
@@ -164,6 +172,8 @@ struct GPE_Options
     InitialValue initial;   // type of starting point
     std::optional<double> initial_arg;  // value (CONSTANT) or radius (COSINE); empty: default
     unsigned seed;          // seed of the random engines, e.g. of initial_value()
+    double tol_inner_A;     // tolerance of the solves with A(x), relative to the right-hand side; the other
+                            // solves use SolverOptions::tol_inner
 };
 
 enum class Transport

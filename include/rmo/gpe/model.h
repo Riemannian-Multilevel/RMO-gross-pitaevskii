@@ -113,17 +113,18 @@ public:
     System& get_system() { return system; }
 
     /**
-     * @brief Functional of the system with @p beta (default: from the options). Non-const, since the functional
-     * reassembles \f$ M_{\phi\phi} \f$ of the system.
+     * @brief Functional of the system with @p beta (default: from the options). Its inner solvers have the
+     * options @p options_slv; the solver with \f$ A(x) \f$ has the tolerance GPE_Options::tol_inner_A.
+     * Non-const, since the functional reassembles \f$ M_{\phi\phi} \f$ of the system.
      */
     Functional get_eval(double beta, SolverOptions options_slv)
     {
-        return Functional(system, beta, options_slv);
+        return Functional(system, beta, options_slv, with_tol_inner(options_slv, options.tol_inner_A));
     }
 
     Functional get_eval(SolverOptions options_slv)
     {
-        return Functional(system, options.beta, options_slv);
+        return get_eval(options.beta, options_slv);
     }
 
     unsigned int n_dofs() const { return package.n_dofs(); }

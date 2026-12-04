@@ -404,15 +404,17 @@ public:
     using InverseA   = PreconditionInverse<Operator, SparseMatrix<double>>;
     using InverseM   = InverseA;
 
-    GrossPitaevskiiFunctional(System& system, double beta, SolverOptions options)
+    /** @brief @p options_M and @p options_A are the options of the inner solvers with \f$ M \f$ and with
+     *  \f$ A(x) \f$; the latter has the tolerance GPE_Options::tol_inner_A, see with_tol_inner(). */
+    GrossPitaevskiiFunctional(System& system, double beta, SolverOptions options_M, SolverOptions options_A)
         : system(system)
         , beta(beta)
         , M(system.get_operator_M())
         , A(system.get_operator_A(beta))
         // Instantiate the solvers here so Oracle is a light-weight objects
         // (that can be instantiated inside loops if necessary)
-        , M_inv(M, options)
-        , A_inv(A, options)
+        , M_inv(M, options_M)
+        , A_inv(A, options_A)
     {
         A_inv.update_static(system.get_A0());
         M_inv.update_static(system.get_M());

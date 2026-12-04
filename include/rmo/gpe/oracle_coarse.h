@@ -93,8 +93,7 @@ public:
         timer.start();
         const auto& coarse_step = this->m_model.get_state();
 
-        kernels::coarse_mass_grad(M_coarse, with_tol(M_inv_coarse, AbsTol{residual * options.tol_inner_res}),
-            A_coarse, x, coarse_step.y, coarse_step.Gw, output);
+        kernels::coarse_mass_grad(M_coarse, M_inv_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, output);
         timer.stop();
 
         info.num_iter = M_inv_coarse.control().last_step();
@@ -203,8 +202,8 @@ public:
         timer.start();
         const auto& coarse_step = this->m_model.get_state();
 
-        kernels::coarse_mass_grad_energy_adaptive(M_coarse, with_tol(A_inv_coarse, AbsTol{residual * options.tol_inner_res}),
-            A_coarse, x, coarse_step.y, coarse_step.Gw, output);
+        kernels::coarse_mass_grad_energy_adaptive(M_coarse, A_inv_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw,
+                                                  output);
         timer.stop();
 
         info.num_iter = A_inv_coarse.control().last_step();
@@ -407,9 +406,8 @@ public:
         timer.start();
         const auto& coarse_step = this->m_model.get_state();
 
-        kernels::coarse_frobenius_grad_energy_adaptive(this->M_coarse,
-            with_tol(A_inv_coarse, AbsTol{residual * options.tol_inner_res}), this->A_coarse,
-            x, coarse_step.y, coarse_step.Gw, output);
+        kernels::coarse_frobenius_grad_energy_adaptive(this->M_coarse, A_inv_coarse, this->A_coarse,
+                                                       x, coarse_step.y, coarse_step.Gw, output);
         timer.stop();
 
         info.num_iter = A_inv_coarse.control().last_step();

@@ -31,7 +31,7 @@ class ConstrainedSphere
 {
 public:
     ConstrainedSphere(GrossPitaevskiiSystem<dim>& system, double beta, const SolverOptions& options)
-        : m_func(system, beta, options)
+        : m_func(system, beta, options, options)
         , m_constraints(system.get_constraints())
     {}
 
