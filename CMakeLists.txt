@@ -91,6 +91,7 @@ enable_testing()
 
 add_rmo_executable(test_arpack SOURCE staging/test/arpack.cc LINK_LIBS Boost::program_options fmt::fmt)
 add_rmo_executable(test_gradient SOURCE staging/test/gradient.cc LINK_LIBS Boost::program_options fmt::fmt)
+add_rmo_executable(test_coherence SOURCE staging/test/coherence.cc LINK_LIBS Boost::program_options fmt::fmt)
 add_rmo_executable(test_energy SOURCE staging/test/energy.cc)
 add_rmo_executable(test_operator SOURCE staging/test/operator.cc)
 
@@ -100,5 +101,6 @@ set_tests_properties(arpack PROPERTIES SKIP_RETURN_CODE 77)
 
 add_test(NAME gradient COMMAND test_gradient --level 6 --trials 10
          --boundary dirichlet --order cuthill_mckee)
+add_test(NAME coherence COMMAND test_coherence --level 6 --boundary dirichlet --order cuthill_mckee)
 add_test(NAME energy COMMAND test_energy)
 add_test(NAME operator COMMAND test_operator)

@@ -396,7 +396,6 @@ int main(int argc, char* argv[])
             w = 1.0;
             sphere.distribute(w);
 
-            // TODO: check first-order coherence
             check_problem(report, sphere, FineProblem<dim, EnergyAdaptive>(sphere), "energy", *config);
             check_problem(report, sphere, FineProblem<dim, Mass>(sphere), "mass", *config);
             check_problem(report, sphere, FineProblem<dim, Frobenius>(sphere), "frob", *config);

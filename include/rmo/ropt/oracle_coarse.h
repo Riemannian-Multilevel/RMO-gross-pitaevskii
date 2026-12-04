@@ -44,6 +44,11 @@ struct CoarseState
  * correction \f$ w = \grad f_H(y) - \mathcal{R} \grad f_h(x) \f$ used by the coarse oracles. The coarse models
  * depend on \f$ w \f$ only through \f$ \langle w, v \rangle_G \f$ for \f$ v \f$ in the tangent space at
  * \f$ y \f$, so the state stores \f$ G w \f$ (CoarseState::Gw).
+ *
+ * \f$ G \grad f_H(y) \f$ is not computed: by the definition of the Riemannian gradient,
+ * \f$ \langle \grad f_H(y), v \rangle_G = \mathrm{D}f_H(y)[v] \f$ for tangent \f$ v \f$, so the Euclidean derivative
+ * (OracleBase::differential()) takes its place in CoarseState::Gw. This needs no solve for \f$ \grad f_H(y) \f$,
+ * whose error would not vanish with \f$ \mathcal{R} \grad f_h(x) \f$.
  */
 class CoarseOracleBase
 {
@@ -73,11 +78,6 @@ public:
     // Compute parameters for coarse model
     // Note that unlike the coarse models - which take a coarse vector as argument - this takes a fine vector.
     // Models are based on the difference w of coarse gradients, and restricted fine gradients.
-
-    // The vector w_k is the difference between coarse gradient grad y, at the restricted point y = r(x),
-    // and the restricted gradient R grad x. The latter goes to zero, the former does not. Therefore,
-    // the coarse residual res(y) is too loose for computing an accurate grad y resp. w_k.
-    // Use the restricted gradient norm as relative tolerance instead.
 
     void update_model(const Vector<double>& x_fine)
     {
@@ -113,18 +113,16 @@ public:
         vector_transport.vector_restriction(m_state.y, m_state.x, m_state.x_grad, m_state.x_grad_restr);
         AssertDimension(m_state.x_grad_restr.size(), n_coarse);
 
-        // Compute coarse (F or M)-gradient
+        // Compute correction term: Gw^T v = Df_H(y)[v] - <R grad f_h(x), v>_G for v in the tangent space at y
 #ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] coarse: " << T_coarse.id() << "-coarse gradient\n";
+        std::cerr << "[" << timer.cpu_time() << "] coarse: " << T_coarse.id() << "-coarse differential\n";
 #endif
-        // tolerance from the norm of the restricted gradient (see update_model() comment)
-        Vector<double> y_grad(n_coarse);
-        T_coarse.gradient(m_state.y, y_grad, T_coarse.metric().norm(m_state.x_grad_restr));
+        T_coarse.differential(m_state.y, m_state.Gw);
+        AssertDimension(m_state.Gw.size(), n_coarse);
 
-        // Compute correction term
-        Vector<double> w(y_grad);
-        w.add(-1.0, m_state.x_grad_restr);
-        T_coarse.metric().apply(m_state.Gw, w);
+        Vector<double> G_x_grad_restr(n_coarse);
+        T_coarse.metric().apply(G_x_grad_restr, m_state.x_grad_restr);
+        m_state.Gw.add(-1.0, G_x_grad_restr);
     }
 
     //! Metric of the coarse model, i.e. of the coarse tilt oracle
