@@ -162,7 +162,7 @@ protected:
 // an OracleBase built on top of the problem-independent CoarseOracleBase.
 template <typename T>
 concept CoarseOracle = std::derived_from<T, OracleBase>
-                    && std::constructible_from<T, CoarseOracleBase&, SolverOptions>;
+                    && std::constructible_from<T, CoarseOracleBase&>;
 
 // Contract for the residual of a coarse model, built by FullApproximationScheme::cycle() from the coarse
 // model and the functional of the coarse level

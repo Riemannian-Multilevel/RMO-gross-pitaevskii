@@ -146,7 +146,7 @@ void check_linear_minimizer(CheckReport& report, const Config& config)
     ellipsoid::retract_by_norm(objective.get_M(), x);
 
     const UnitMassSphere<OperatorType> manifold(objective.get_M());
-    EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(objective, config.solver);
+    EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(objective);
     GradientDescent solver(oracle, oracle.get_residual(), manifold, config.descent);
     ConvergenceTableObserver<CycleInfo> observer;
     solver.set_observer(observer);

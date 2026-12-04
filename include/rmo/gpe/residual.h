@@ -13,8 +13,8 @@
 /**
  * @file
  * @brief Eigenvalue residuals of the Gross-Pitaevskii problem (GrossPitaevskiiResidual) and of its tilted
- * coarse models (GrossPitaevskiiCoarseResidual), measured in the M-norm. The solvers report them, stop on
- * them, and pass them to OracleBase::gradient() for the inner tolerance.
+ * coarse models (GrossPitaevskiiCoarseResidual), measured in the M-norm. The solvers report them and stop on
+ * them.
  */
 namespace rmo::gpe
 {

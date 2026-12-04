@@ -105,7 +105,6 @@ public:
                           SolverOptions options_slv,
                           DescentOptions options_gd)
         : builder(std::make_unique<ModelBuilder<System>>(V, options, level))
-        , options_slv(options_slv)
         , options_gd(options_gd)
     {
         // 1. Build Physics and Manifold for the single level
@@ -127,13 +126,13 @@ public:
 
         // 2. Instantiate the corresponding descent oracle
         if (metric_t == MetricKind::FROBENIUS) {
-            oracle = std::make_unique<FrobeniusOracle<System>>(*objective, options_slv);
+            oracle = std::make_unique<FrobeniusOracle<System>>(*objective);
         }
         else if (metric_t == MetricKind::MASS) {
-            oracle = std::make_unique<MassOracle<System>>(*objective, options_slv);
+            oracle = std::make_unique<MassOracle<System>>(*objective);
         }
         else if (metric_t == MetricKind::ENERGY_ADAPTIVE) {
-            oracle = std::make_unique<EnergyOracle<System>>(*objective, options_slv);
+            oracle = std::make_unique<EnergyOracle<System>>(*objective);
         }
         else {
             std::abort();
@@ -156,7 +155,6 @@ private:
     std::shared_ptr<Functional>                     objective;
     std::shared_ptr<ManifoldBase>                   manifold;
 
-    SolverOptions  options_slv;
     DescentOptions options_gd;
 
     std::unique_ptr<IterationObserver<CycleInfo>> observer;
@@ -204,19 +202,17 @@ public:
             point_transfer_mg  .resize(min_level, max_level);
             vector_transport_mg.resize(min_level, max_level);
             options_descent_mg .resize(min_level, max_level);
-            options_solver_mg  .resize(min_level, max_level);
         }
 
         // Set up mesh and manifolds for all levels
         for (auto l: m_levels) {
             builders_mg[l] = std::make_unique<ModelBuilder<System>>(V, options, l);
-            options_solver_mg[l] = options_slv;
 
             // Use shared_ptr to safely store objects with reference members
             // (default copy assignment operator for MGLevelObject)
             objective_mg[l] = std::make_shared<Functional>(
-                builders_mg[l]->get_system(), options.beta, options_solver_mg[l],
-                with_tol_inner(options_solver_mg[l], options.tol_inner_A)
+                builders_mg[l]->get_system(), options.beta, options_slv,
+                with_tol_inner(options_slv, options.tol_inner_A)
             );
             manifold_mg[l] = std::make_shared<UnitMassSphere<Operator>>(
                 objective_mg[l]->get_M()
@@ -271,7 +267,7 @@ public:
 
         fas_solver = std::make_unique<FullApproximationScheme<Functional>>(
             manifold_mg, point_transfer_mg, vector_transport_mg, objective_mg, m_levels,
-            options_descent_mg, options_solver_mg, options_fas, cond_metric_mg
+            options_descent_mg, options_fas, cond_metric_mg
         );
 
         observer = make_table_observer<CycleInfo>(simple_table, os, min_level, max_level);
@@ -279,10 +275,10 @@ public:
         fas_solver->keep_history(keep_history);
 
         // Execute the cycle on the finest level
-        EnergyOracle<System> O_fine(*objective_mg[max_level], options_solver_mg[max_level]);
+        EnergyOracle<System> O_fine(*objective_mg[max_level]);
 
         if (metric_t == MetricKind::FROBENIUS) {
-            FrobeniusOracle<System> T_fine(*objective_mg[max_level], options_solver_mg[max_level]);
+            FrobeniusOracle<System> T_fine(*objective_mg[max_level]);
 
             fas_solver->template cycle<FrobeniusOracle<System>, FrobeniusCoarseOracle<System>,
                                        FrobeniusCoarseOracleEnergyAdaptive<System>, GrossPitaevskiiCoarseResidual<System>>(
@@ -290,7 +286,7 @@ public:
             );
         }
         else if (metric_t == MetricKind::MASS) {
-            MassOracle<System> T_fine(*objective_mg[max_level], options_solver_mg[max_level]);
+            MassOracle<System> T_fine(*objective_mg[max_level]);
 
             fas_solver->template cycle<MassOracle<System>, MassCoarseOracle<System>,
                                        MassCoarseOracleEnergyAdaptive<System>, GrossPitaevskiiCoarseResidual<System>>(
@@ -333,7 +329,6 @@ private:
     MGLevelObject<std::shared_ptr<ManifoldTransferBase>>           point_transfer_mg;
     MGLevelObject<std::shared_ptr<VectorTransportBase>>            vector_transport_mg;
     MGLevelObject<DescentOptions>                                  options_descent_mg;
-    MGLevelObject<SolverOptions>                                   options_solver_mg;
 
     std::unique_ptr<IterationObserver<CycleInfo>>                  observer;
 

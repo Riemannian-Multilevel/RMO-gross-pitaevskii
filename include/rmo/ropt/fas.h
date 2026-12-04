@@ -55,7 +55,6 @@ public:
                             MGLevelObject<std::shared_ptr<Functional>>            objective_mg,
                             const std::vector<unsigned> &level_indices,
                             MGLevelObject<DescentOptions>  options_descent_mg,
-                            MGLevelObject<SolverOptions>   options_solver_mg,
                             FAS_Options options_fas,
                             std::optional<MGLevelObject<LevelMetric>> cond_metric_mg = std::nullopt)
         : level_indices(level_indices)
@@ -68,7 +67,6 @@ public:
                                                                              m_manifold_mg.max_level()))
         , m_objective_mg        (std::move(objective_mg))
         , options_descent_mg    (std::move(options_descent_mg))
-        , options_solver_mg     (std::move(options_solver_mg))
         , options_fas(options_fas)
     {
         // Check that level indices are strictly ascending
@@ -99,7 +97,7 @@ public:
     // CoarseResidualType:   The residual of the coarse model (e.g. GrossPitaevskiiCoarseResidual)
     // OracleBase&:          The oracle used to evaluate the level objective
     // ResidualBase&:        The residual of the level problem, e.g. the residual owned by O_level
-    //                       (reported; stopping criterion on the finest level; value passed to O_level.gradient())
+    //                       (reported; stopping criterion)
     // TODO: report the iterate history through the observer as well (x_hist)
     template <typename TiltOracleType, CoarseOracle TiltCoarseOracleType, CoarseOracle CoarseModelType,
               typename CoarseResidualType>
@@ -146,7 +144,7 @@ public:
             info.step      = 0.0;   // no step taken yet
             info.elapsed   = timer.cpu_time();
 
-            // Residual at x, passed to the next gradient (inner tolerance)
+            // Residual at x
             double residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
 
             // Plot history of iterates if the coarsest level is the only level
@@ -157,9 +155,7 @@ public:
             // Coarse condition is always false on coarsest level
             // -> gradient descent
             for (unsigned i = 1; i <= options_descent_mg[level].max_iter; i++) {
-                AssertResidualAt(R_level, x, residual);
-
-                auto info_grad = O_level.gradient(x, x_grad, residual);
+                auto info_grad = O_level.gradient(x, x_grad);
                 dk  = x_grad;
                 dk *= -1.0;
 
@@ -203,7 +199,7 @@ public:
         unsigned coarse_level_idx = level_idx - 1;
         unsigned coarse_level     = level_indices.at(coarse_level_idx);
 
-        TiltOracleType T_coarse(*m_objective_mg[coarse_level], options_solver_mg[coarse_level]);
+        TiltOracleType T_coarse(*m_objective_mg[coarse_level]);
 
         // Define the coarse model (for levels min_level+1..max_level)
         // Required to evaluate the coarse condition
@@ -215,10 +211,10 @@ public:
         CoarseOracleBase qk_base(T_level, T_coarse, *m_manifold_mg[coarse_level],
             *m_point_transfer_mg[level], *m_vector_transport_mg[level]);
         // Evaluation of coarse model gradient  (-> descent direction, A-gradient)
-        CoarseModelType qk(qk_base, options_solver_mg[coarse_level]);
+        CoarseModelType qk(qk_base);
         // Evaluation of coarse model objective (-> correction term w, M-gradient)
-        TiltCoarseOracleType qk_m(qk_base, options_solver_mg[coarse_level]);
-        // Residual of the coarse model (reported on the coarse level; value passed to qk.gradient())
+        TiltCoarseOracleType qk_m(qk_base);
+        // Residual of the coarse model (reported on the coarse level; stopping criterion)
         CoarseResidualType rk(qk_base, *m_objective_mg[coarse_level]);
 
         // T_level.update(x) is implied by O_level.update(x) above (shared functional)
@@ -239,7 +235,7 @@ public:
         info.grad_norm = 0.0;
         info.grad_restr_norm = 0.0;
 
-        // Residual at x, passed to the next fine-step gradient (inner tolerance)
+        // Residual at x
         double residual = cycle_eval(O_level, R_level, x, m_observer, info).first;
 
         // Plot history of iterates on finest level
@@ -266,7 +262,6 @@ public:
             if (check_coarse_cond && (i == 1 || (i - last_coarse_check) > options_fas.coarse_every)) {
                 // Update coarse model for current level estimate x
                 // -> runs T_coarse.update(y) <-> m_objective_mg[level-1]->update(y)
-                // TODO: fixed (absolute) tolerance for the model gradients, see CoarseOracleBase::update_model()
                 qk_base.update_model(x);
                 last_coarse_check = i;
 
@@ -358,10 +353,8 @@ public:
             }
             else {
 fine_step:
-                AssertResidualAt(R_level, x, residual);
-
                 // Update gradient
-                auto info_grad = O_level.gradient(x, x_grad, residual);
+                auto info_grad = O_level.gradient(x, x_grad);
                 dk  = x_grad;
                 dk *= -1.0;
 
@@ -442,7 +435,6 @@ private:
     MGLevelObject<LevelMetric>                            m_cond_metric_mg;
     MGLevelObject<std::shared_ptr<Functional>>            m_objective_mg;
     MGLevelObject<DescentOptions>                         options_descent_mg;
-    MGLevelObject<SolverOptions>                          options_solver_mg;
     FAS_Options                                           options_fas;
 
     bool m_keep_history = true;

@@ -17,8 +17,8 @@
  * F-metric).
  *
  * The oracles evaluate a GrossPitaevskiiFunctional at the state of its last update(), compute gradients with the
- * kernels of kernels.h, and own the residual of their problem (get_residual()). The residual passed to
- * gradient() sets the tolerance of the inner solve.
+ * kernels of kernels.h, and own the residual of their problem (get_residual()). The inner solves of the gradients
+ * use the tolerances of the inverses of the functional, relative to their right-hand sides.
  */
 namespace rmo::gpe
 {
@@ -36,7 +36,6 @@ public:
     using InverseM   = typename Functional::InverseM;
     using InverseA   = typename Functional::InverseA;
 
-    // TODO: move options to base class constructor? (used for all but Frobenius -> no-op)
     explicit GrossPitaevskiiOracle(Functional& func)
         : m_func(func)
           , m_res(func)
@@ -97,26 +96,13 @@ public:
     const char* id() const override { return "M"; }
     static constexpr auto metric_t = MetricKind::MASS;
 
-    MassOracle(Functional& func, SolverOptions options)
+    explicit MassOracle(Functional& func)
         : Base(func)
-          , options(options)
           , m_metric(func.get_M(), metric_t)
     {}
 
     /* @brief Computes the Riemannian gradient in the M-metric. */
     GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
-    {
-        // TODO: include residual in CPU time evaluation
-        const double x_residual = this->m_res.residual(x);
-        Assert(x_residual >= 0, dealii::ExcInternalError("residual must be positive"));
-
-        auto info = gradient(x, output, x_residual);
-        info.residual = x_residual;
-
-        return info;
-    }
-
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
     {
         dealii::Timer timer;
         GradInfo info{};
@@ -136,11 +122,7 @@ public:
 
     [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
 
-    SolverOptions get_options() const { return options; }
-
 private:
-    SolverOptions options;
-
     OperatorMetric<Operator> m_metric;
 };
 
@@ -158,26 +140,13 @@ public:
     const char* id() const override { return "A"; }
     static constexpr auto metric_t = MetricKind::ENERGY_ADAPTIVE;
 
-    EnergyOracle(Functional& func, SolverOptions options)
+    explicit EnergyOracle(Functional& func)
         : Base(func)
-          , options(options)
           , m_metric(func.get_A(), metric_t)
     {}
 
-    /** @brief \f$ \grad_A E(x) \f$, see kernels::grad_energy_adaptive(), with the tolerance from the residual at @p x. */
+    /** @brief \f$ \grad_A E(x) \f$, see kernels::grad_energy_adaptive(). */
     GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
-    {
-        // TODO: include residual in CPU time evaluation
-        const double x_residual = this->m_res.residual(x);
-        Assert(x_residual >= 0, dealii::ExcInternalError("residual must be positive"));
-
-        auto info = gradient(x, output, x_residual);
-        info.residual = x_residual;
-
-        return info;
-    }
-
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
     {
         dealii::Timer timer;
         GradInfo info{};
@@ -197,11 +166,7 @@ public:
 
     [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
 
-    SolverOptions get_options() const { return options; }
-
 private:
-    SolverOptions options;
-
     OperatorMetric<Operator> m_metric;
 };
 
@@ -217,7 +182,7 @@ public:
     const char* id() const override { return "F"; }
     static constexpr auto metric_t = MetricKind::FROBENIUS;
 
-    FrobeniusOracle(Functional& func, SolverOptions)
+    explicit FrobeniusOracle(Functional& func)
         : Base(func)
     {}
 
@@ -234,11 +199,6 @@ public:
         // F-gradient evaluation does not involve a linear solver.
         info.elapsed_time = timer.cpu_time();
         return info;
-    }
-
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
-    {
-        return gradient(x, output); // no inner solver
     }
 
     [[nodiscard]] const MetricBase& metric() const override { return m_metric; }

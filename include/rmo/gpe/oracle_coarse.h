@@ -47,9 +47,8 @@ public:
     static constexpr auto model_t = MetricKind::MASS; // coarse model evaluated in M-metric
     static constexpr auto metric_t = MetricKind::MASS; // gradient evaluated in M-metric
 
-    MassCoarseOracle(CoarseOracleBase& model, SolverOptions options)
+    explicit MassCoarseOracle(CoarseOracleBase& model)
         : m_model(model)
-          , options(options)
           // Assume CoarseOracleBase<> was constructed from GrossPitaevskiiOracle<>
           , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
           , M_coarse(gp_coarse.get_M())
@@ -83,8 +82,7 @@ public:
     }
 
 
-    // Wrapper method for providing residual*TOL to matrix solver
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
+    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
     {
         dealii::Timer timer;
         GradInfo info{};
@@ -99,19 +97,6 @@ public:
         info.num_iter = M_inv_coarse.control().last_step();
         info.tolerance = M_inv_coarse.control().tolerance();
         info.elapsed_time = timer.cpu_time();
-
-        return info;
-    }
-
-    // TODO: use options.tol_inner_res by default with opt-in residual?
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
-    {
-        // TODO: include residual in CPU time evaluation
-        const double coarse_residual = m_coarse_res.residual(x);
-        Assert(coarse_residual >= 0, dealii::ExcInternalError("residual must be positive"));
-
-        auto info = gradient(x, output, coarse_residual);
-        info.residual = coarse_residual;
 
         return info;
     }
@@ -133,7 +118,6 @@ private:
     // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
     // TODO: wrap Base::update_model to simplify the calling interface?
     CoarseOracleBase& m_model;
-    SolverOptions options;
 
     // TODO: dynamic_cast to const? (M, A const methods)
     GPOracle& gp_coarse;
@@ -158,9 +142,8 @@ public:
     static constexpr auto model_t = MetricKind::MASS; // coarse model evaluated in M-metric
     static constexpr auto metric_t = MetricKind::ENERGY_ADAPTIVE; // gradient evaluated in A-metric
 
-    MassCoarseOracleEnergyAdaptive(CoarseOracleBase& model, SolverOptions options)
+    explicit MassCoarseOracleEnergyAdaptive(CoarseOracleBase& model)
         : m_model(model)
-          , options(options)
           // Assume CoarseOracleBase<> was constructed from GrossPitaevskiiOracle<>
           , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
           , M_coarse(gp_coarse.get_M())
@@ -192,8 +175,7 @@ public:
     }
 
 
-    // Wrapper method for providing residual*TOL to matrix solver
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
+    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
     {
         dealii::Timer timer;
         GradInfo info{};
@@ -209,19 +191,6 @@ public:
         info.num_iter = A_inv_coarse.control().last_step();
         info.tolerance = A_inv_coarse.control().tolerance();
         info.elapsed_time = timer.cpu_time();
-
-        return info;
-    }
-
-    // TODO: use options.tol_inner_res by default with opt-in residual?
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
-    {
-        // TODO: include residual in CPU time evaluation
-        const double coarse_residual = m_coarse_res.residual(x);
-        Assert(coarse_residual >= 0, dealii::ExcInternalError("residual must be positive"));
-
-        auto info = gradient(x, output, coarse_residual);
-        info.residual = coarse_residual;
 
         return info;
     }
@@ -243,7 +212,6 @@ private:
     // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
     // TODO: wrap Base::update_model to simplify the calling interface?
     CoarseOracleBase& m_model;
-    SolverOptions options;
 
     GPOracle& gp_coarse;
     const Operator &M_coarse, &A_coarse;
@@ -270,7 +238,7 @@ public:
     static constexpr auto model_t = MetricKind::FROBENIUS; // coarse model evaluated in F-metric
     static constexpr auto metric_t = MetricKind::FROBENIUS; // gradient evaluated in F-metric
 
-    FrobeniusCoarseOracle(CoarseOracleBase& model, SolverOptions)
+    explicit FrobeniusCoarseOracle(CoarseOracleBase& model)
         : m_model(model)
           // Assume CoarseOracleBase<> was constructed from GrossPitaevskiiOracle<>
           , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
@@ -300,13 +268,6 @@ public:
         kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, output);
     }
 
-
-    // Wrapper method for providing residual*TOL to matrix solver
-    // Frobenius: no-op since no matrix inversion is involved
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
-    {
-        return gradient(x, output); // No matrix inversion
-    }
 
     GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
     {
@@ -362,9 +323,8 @@ public:
     static constexpr auto model_t = MetricKind::FROBENIUS; // coarse model evaluated in F-metric
     static constexpr auto metric_t = MetricKind::ENERGY_ADAPTIVE; // gradient evaluated in A-metric
 
-    FrobeniusCoarseOracleEnergyAdaptive(CoarseOracleBase& model, SolverOptions options)
+    explicit FrobeniusCoarseOracleEnergyAdaptive(CoarseOracleBase& model)
         : m_model(model)
-          , options(options)
           // Assume CoarseOracleBase<> was constructed from GrossPitaevskiiOracle<>
           , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
           , M_coarse(gp_coarse.get_M())
@@ -396,8 +356,7 @@ public:
     }
 
 
-    // Wrapper method for providing residual*TOL to matrix solver
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
+    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
     {
         dealii::Timer timer;
         GradInfo info{};
@@ -413,19 +372,6 @@ public:
         info.num_iter = A_inv_coarse.control().last_step();
         info.tolerance = A_inv_coarse.control().tolerance();
         info.elapsed_time = timer.cpu_time();
-
-        return info;
-    }
-
-    // TODO: use options.tol_inner_res by default with opt-in residual?
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
-    {
-        // TODO: include residual in CPU time evaluation
-        const double coarse_residual = m_coarse_res.residual(x);
-        Assert(coarse_residual >= 0, dealii::ExcInternalError("residual must be positive"));
-
-        auto info = gradient(x, output, coarse_residual);
-        info.residual = coarse_residual;
 
         return info;
     }
@@ -447,7 +393,6 @@ private:
     // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
     // TODO: wrap Base::update_model to simplify the calling interface?
     CoarseOracleBase& m_model;
-    SolverOptions options;
 
     GPOracle& gp_coarse;
     const Operator &M_coarse, &A_coarse;

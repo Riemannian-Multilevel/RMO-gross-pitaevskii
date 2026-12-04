@@ -146,7 +146,7 @@ void check_kernels(CheckReport& report, const Config& config)
     ellipsoid::retract_by_norm(M, x);
     {
         const UnitMassSphere<typename Functional::Operator> manifold(M);
-        EnergyOracle<System> oracle(func, reference_options());
+        EnergyOracle<System> oracle(func);
         GradientDescent solver(oracle, oracle.get_residual(), manifold, config.descent);
         solver.cycle(x);
         report.info("eigenvalue residual after the gradient descent", sci(oracle.get_residual().residual(x)));

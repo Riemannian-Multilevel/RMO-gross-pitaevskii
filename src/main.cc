@@ -55,7 +55,7 @@ static void solve(const ProgramOptions& opts)
         auto manifold = UnitMassSphere<typename System::MassMatrix>(context.get_M());
 
         // Define Riemannian metric
-        EnergyOracle<System> oracle(gp, opts.solver);
+        EnergyOracle<System> oracle(gp);
 
         // Termination criterion for gradient descent
         GradientDescent solver(oracle, oracle.get_residual(), manifold, opts.descent);
