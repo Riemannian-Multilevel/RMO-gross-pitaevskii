@@ -13,6 +13,10 @@
  * - its Riemannian gradient in the metric of the model must be the restricted gradient;
  * - its Riemannian gradient in the energy-adaptive metric must satisfy
  *   \f$ \langle \grad_A q(y), v \rangle_A = \langle \mathcal{R} \grad f_h(x), v \rangle_G \f$.
+ *
+ * All checks run with the inner tolerance 1e-12 and with 1e-2 (relative to the right-hand side, for the solves with
+ * M and with A). The first holds to round-off for every tolerance, since the correction needs no solve for
+ * \f$ \grad f_H(y) \f$; the gradients have errors of the size of the tolerance.
  */
 #include "check.h"
 
@@ -73,23 +77,24 @@ std::optional<Config> parse_options(int argc, char* argv[])
     return config;
 }
 
-//! Not on the command line: the checks compare with the tolerance of the inner solves.
-SolverOptions solver_options()
+//! Not on the command line: the checks compare with the tolerance @p tol of the inner solves.
+SolverOptions solver_options(const double tol)
 {
     SolverOptions options{};
     options.solver    = SolverMethod::CG;
     options.max_inner = 2000;
     options.precond   = Precondition::NONE;
-    options.tol_inner = 1e-12;
+    options.tol_inner = tol;
     return options;
 }
 
 /**
  * @brief Coherence of the coarse model of the tilt oracles @p Tilt (metric \f$ G \f$) with the transport
  * @p vector_transport: @p Coarse has the gradient in the metric \f$ G \f$, @p CoarseA in the energy-adaptive metric.
+ * @p tol is the inner tolerance of the functionals.
  */
 template <int dim, template <typename> class Tilt, template <typename> class Coarse, template <typename> class CoarseA>
-void check_coherence(CheckReport& report, const std::string& name, const Config& config,
+void check_coherence(CheckReport& report, const std::string& name, const Config& config, const double tol,
                      ModelBuilder<GrossPitaevskiiSystem<dim>>& builder_f,
                      ModelBuilder<GrossPitaevskiiSystem<dim>>& builder_c,
                      GrossPitaevskiiFunctional<GrossPitaevskiiSystem<dim>>& func_f,
@@ -146,11 +151,13 @@ void check_coherence(CheckReport& report, const std::string& name, const Config&
         max_grad_A = std::max(max_grad_A, std::abs(q_A.metric().inner(g_A, v) - expected) / scale);
     }
 
+    // The differential involves no solve; the gradients have errors of the size of the inner tolerance
+    const double grad_tol = std::max(1e-8, 10 * tol);
     report.check(max_differential < 1e-12, name + ": Dq(y)[v] = <R grad f(x), v>_G",
                  "max |d^T v - <R grad, v>| / (|d| |v|) " + sci(max_differential));
-    report.check(max_grad < 1e-8, name + ": grad q(y) = R grad f(x)",
+    report.check(max_grad < grad_tol, name + ": grad q(y) = R grad f(x)",
                  "max |grad q(y) - R grad| / |R grad| " + sci(max_grad));
-    report.check(max_grad_A < 1e-8, name + ": <grad_A q(y), v>_A = <R grad f(x), v>_G",
+    report.check(max_grad_A < grad_tol, name + ": <grad_A q(y), v>_A = <R grad f(x), v>_G",
                  "max difference / (|d| |v|) " + sci(max_grad_A));
 }
 
@@ -181,45 +188,50 @@ int main(int argc, char* argv[])
 
             ModelBuilder<System> builder_c(potential::Square<dim>(), config->gpe, config->level - 1);
             ModelBuilder<System> builder_f(potential::Square<dim>(), config->gpe, config->level);
-            Functional func_c(builder_c.get_system(), config->gpe.beta, solver_options(), solver_options());
-            Functional func_f(builder_f.get_system(), config->gpe.beta, solver_options(), solver_options());
 
-            const Operator& M_c = func_c.get_M();
-            const Operator& M_f = func_f.get_M();
-            const InverseM& M_inv_c = func_c.get_M_inv();
-            const UnitMassSphere<Operator> manifold_c(M_c);
+            // Inner tolerance 1e-12, then 1e-2, for the solves with M and with A
+            for (const double tol : {1e-12, 1e-2}) {
+                const std::string prefix = fmt::format("tol {:.0e}, ", tol);
+                Functional func_c(builder_c.get_system(), config->gpe.beta, solver_options(tol), solver_options(tol));
+                Functional func_f(builder_f.get_system(), config->gpe.beta, solver_options(tol), solver_options(tol));
 
-            const fe::LinearTransferMG<dim> transfer(
-                builder_c.get_package().get_dofs(), builder_f.get_package().get_dofs(),
-                builder_c.get_package().get_constraints(), builder_f.get_package().get_constraints());
-            const ManifoldTransfer<Operator> point_transfer(transfer, M_c, M_f);
+                const Operator& M_c = func_c.get_M();
+                const Operator& M_f = func_f.get_M();
+                const InverseM& M_inv_c = func_c.get_M_inv();
+                const UnitMassSphere<Operator> manifold_c(M_c);
 
-            const MassProjectionTransport<Operator> mass_projection(transfer, M_c, M_f);
-            const DifferentialTransport<Operator> differential(point_transfer, M_c, M_f);
-            const AdjointRestrictionTransport<Operator, InverseM> adjoint_restriction(transfer, M_c, M_f, M_inv_c);
-            const AdjointDifferentialTransport<Operator, InverseM> adjoint_differential(
-                transfer, point_transfer, M_c, M_f, M_inv_c);
-            const FrobeniusProjectionTransport<Operator> frobenius_projection(transfer, M_c, M_f);
-            const FrobeniusAdjointDifferentialTransport<Operator> frobenius_adjoint_differential(
-                transfer, point_transfer, M_c, M_f);
+                const fe::LinearTransferMG<dim> transfer(
+                    builder_c.get_package().get_dofs(), builder_f.get_package().get_dofs(),
+                    builder_c.get_package().get_constraints(), builder_f.get_package().get_constraints());
+                const ManifoldTransfer<Operator> point_transfer(transfer, M_c, M_f);
 
-            const auto mass = [&](const std::string& name, const VectorTransportBase& vector_transport) {
-                check_coherence<dim, MassOracle, MassCoarseOracle, MassCoarseOracleEnergyAdaptive>(
-                    report, "mass, " + name, *config, builder_f, builder_c, func_f, func_c, manifold_c, point_transfer,
-                    vector_transport);
-            };
-            const auto frobenius = [&](const std::string& name, const VectorTransportBase& vector_transport) {
-                check_coherence<dim, FrobeniusOracle, FrobeniusCoarseOracle, FrobeniusCoarseOracleEnergyAdaptive>(
-                    report, "frobenius, " + name, *config, builder_f, builder_c, func_f, func_c, manifold_c,
-                    point_transfer, vector_transport);
-            };
+                const MassProjectionTransport<Operator> mass_projection(transfer, M_c, M_f);
+                const DifferentialTransport<Operator> differential(point_transfer, M_c, M_f);
+                const AdjointRestrictionTransport<Operator, InverseM> adjoint_restriction(transfer, M_c, M_f, M_inv_c);
+                const AdjointDifferentialTransport<Operator, InverseM> adjoint_differential(
+                    transfer, point_transfer, M_c, M_f, M_inv_c);
+                const FrobeniusProjectionTransport<Operator> frobenius_projection(transfer, M_c, M_f);
+                const FrobeniusAdjointDifferentialTransport<Operator> frobenius_adjoint_differential(
+                    transfer, point_transfer, M_c, M_f);
 
-            mass("mass", mass_projection);
-            mass("differential", differential);
-            mass("adjoint_restriction", adjoint_restriction);
-            mass("adjoint_differential", adjoint_differential);
-            frobenius("frobenius", frobenius_projection);
-            frobenius("adjoint_differential_frobenius", frobenius_adjoint_differential);
+                const auto mass = [&](const std::string& name, const VectorTransportBase& vector_transport) {
+                    check_coherence<dim, MassOracle, MassCoarseOracle, MassCoarseOracleEnergyAdaptive>(
+                        report, prefix + "mass, " + name, *config, tol, builder_f, builder_c, func_f, func_c, manifold_c, point_transfer,
+                        vector_transport);
+                };
+                const auto frobenius = [&](const std::string& name, const VectorTransportBase& vector_transport) {
+                    check_coherence<dim, FrobeniusOracle, FrobeniusCoarseOracle, FrobeniusCoarseOracleEnergyAdaptive>(
+                        report, prefix + "frobenius, " + name, *config, tol, builder_f, builder_c, func_f, func_c, manifold_c,
+                        point_transfer, vector_transport);
+                };
+
+                mass("mass", mass_projection);
+                mass("differential", differential);
+                mass("adjoint_restriction", adjoint_restriction);
+                mass("adjoint_differential", adjoint_differential);
+                frobenius("frobenius", frobenius_projection);
+                frobenius("adjoint_differential_frobenius", frobenius_adjoint_differential);
+            }
         });
     });
 }
