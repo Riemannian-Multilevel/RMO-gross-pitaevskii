@@ -180,6 +180,9 @@ inline void apply_inner_options(const po::variables_map& vm, SolverOptions& opti
 
     options_slv.max_inner     = vm["max-inner"].as<int>();
     options_slv.tol_inner     = vm["tol-inner"].as<double>();
+    if (!(options_slv.tol_inner > 0 && options_slv.tol_inner < 1)) {
+        throw std::invalid_argument("--tol-inner must lie in (0, 1)");
+    }
     options_slv.solver        = string_to_enum<SolverMethod>(solver_str);
     options_slv.precond       = string_to_enum<Precondition>(precond_str);
 }
@@ -349,6 +352,9 @@ inline void apply_gpe_options(const po::variables_map& vm, GPE_Options& options)
     options.beta      = vm["beta"].as<double>();
     options.radius    = vm["radius"].as<double>();
     options.tol_inner_A = vm["tol-inner-a"].as<double>();
+    if (!(options.tol_inner_A > 0 && options.tol_inner_A < 1)) {
+        throw std::invalid_argument("--tol-inner-a must lie in (0, 1)");
+    }
 }
 
 
