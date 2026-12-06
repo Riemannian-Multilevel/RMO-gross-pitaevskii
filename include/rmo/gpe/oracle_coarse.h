@@ -54,7 +54,6 @@ public:
           , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
           , M_coarse(gp_coarse.get_M())
           , A_coarse(gp_coarse.get_A())
-          , m_coarse_res(model, gp_coarse.get_functional())
           , M_inv_coarse(gp_coarse.get_M_inv())
           , m_metric(M_coarse, metric_t)
     {
@@ -112,8 +111,6 @@ public:
 
     [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
 
-    const GrossPitaevskiiCoarseResidual<System>& get_residual() const { return m_coarse_res; }
-
 private:
     // TODO: the coarse model is const, but we require a non-const reference for updating the state of the coarse oracle
     // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
@@ -123,7 +120,6 @@ private:
     // TODO: dynamic_cast to const? (M, A const methods)
     GPOracle& gp_coarse;
     const Operator &M_coarse, &A_coarse;
-    GrossPitaevskiiCoarseResidual<System> m_coarse_res;
     InverseM& M_inv_coarse;
 
     OperatorMetric<Operator> m_metric;
@@ -149,7 +145,6 @@ public:
           , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
           , M_coarse(gp_coarse.get_M())
           , A_coarse(gp_coarse.get_A())
-          , m_coarse_res(model, gp_coarse.get_functional())
           , A_inv_coarse(gp_coarse.get_A_inv())
           , m_metric(A_coarse, metric_t)
     {
@@ -206,8 +201,6 @@ public:
 
     [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
 
-    const GrossPitaevskiiCoarseResidual<System>& get_residual() const { return m_coarse_res; }
-
 private:
     // TODO: the coarse model is const, but we require a non-const reference for updating the state of the coarse oracle
     // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
@@ -216,7 +209,6 @@ private:
 
     GPOracle& gp_coarse;
     const Operator &M_coarse, &A_coarse;
-    GrossPitaevskiiCoarseResidual<System> m_coarse_res;
     InverseA& A_inv_coarse;
 
     OperatorMetric<Operator> m_metric;
@@ -245,7 +237,6 @@ public:
           , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
           , M_coarse(gp_coarse.get_M())
           , A_coarse(gp_coarse.get_A())
-          , m_coarse_res(model, gp_coarse.get_functional())
     {
         AssertThrow(model.coarse().metric().kind() == model_t, dealii::ExcInternalError("Frobenius metric expected"));
     }
@@ -295,8 +286,6 @@ public:
 
     [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
 
-    const GrossPitaevskiiCoarseResidual<System>& get_residual() const { return m_coarse_res; }
-
 private:
     // TODO: the coarse model is const, but we require a non-const reference for updating the state of the coarse oracle
     // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
@@ -305,7 +294,6 @@ private:
 
     GPOracle& gp_coarse;
     const Operator &M_coarse, &A_coarse;
-    GrossPitaevskiiCoarseResidual<System> m_coarse_res;  // no inner solver
 
     EuclideanMetric m_metric;
 };
@@ -330,7 +318,6 @@ public:
           , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
           , M_coarse(gp_coarse.get_M())
           , A_coarse(gp_coarse.get_A())
-          , m_coarse_res(model, gp_coarse.get_functional())
           , A_inv_coarse(gp_coarse.get_A_inv())
           , m_metric(A_coarse, metric_t)
     {
@@ -387,8 +374,6 @@ public:
 
     [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
 
-    const GrossPitaevskiiCoarseResidual<System>& get_residual() const { return m_coarse_res; }
-
 private:
     // TODO: the coarse model is const, but we require a non-const reference for updating the state of the coarse oracle
     // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
@@ -397,7 +382,6 @@ private:
 
     GPOracle& gp_coarse;
     const Operator &M_coarse, &A_coarse;
-    GrossPitaevskiiCoarseResidual<System> m_coarse_res;
     InverseA& A_inv_coarse;
 
     OperatorMetric<Operator> m_metric;

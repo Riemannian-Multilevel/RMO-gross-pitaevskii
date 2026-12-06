@@ -154,8 +154,6 @@ void retract_inv_diff_by_norm(const MatrixType& M,
  * \f[ \mathrm{dst} = \frac{1}{x^\top M \zeta} \Big( v - \frac{\zeta^\top v}{x^\top M \zeta} \, M x \Big) \f]
  *
  * For \f$ v = G w \f$ this is the Euclidean gradient of \f$ \zeta \mapsto \langle w, R_x^{-1}(\zeta) \rangle_G \f$.
- * The adjoints in the M- and the energy-adaptive metric are metric::mass::retract_inv_diff_by_norm_adjoint() and
- * metric::energy::retract_inv_diff_by_norm_adjoint().
  */
 template <typename MatrixType>
 void retract_inv_diff_by_norm_transpose(const MatrixType& M,

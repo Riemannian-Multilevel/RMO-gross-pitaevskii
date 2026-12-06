@@ -2,7 +2,6 @@
 #define RMO_ROPT_RESIDUAL_H
 
 #include <rmo/lac.h>
-#include <algorithm>
 
 /**
  * @file
