@@ -106,13 +106,33 @@ General problem options:
   --beta arg (=100)                     non-linearity factor
   --mesh arg (=quadrilateral)           type of mesh elements used
                                         (quadrilateral|simplex)
-  --potential arg (=square)             used potential (square|optical_lattice)
+  --potential arg (=square)             used potential (zero|constant|square|op
+                                        tical_lattice|expression)
+  --potential-expr arg                  potential as an expression in the
+                                        coordinates x[,y[,z]] (e.g.
+                                        "0.5*(x^2+y^2)"); implies --potential
+                                        expression
+  --initial arg (=constant)             initial value (constant|cosine|random)
+  --initial-arg arg                     value (constant, default 1) or bump
+                                        radius (cosine, default --radius)
+  --seed arg (=42)                      seed of the random number generator
+  --tol-inner-a arg (=0.01)             tolerance of the solves with A,
+                                        relative to the right-hand side, in (0,
+                                        1) (other solves: --tol-inner)
 
 RGD options:
   --max-iter arg (=25)                  maximum number of iterations
+  --max-coarse-iter arg (=4)            maximum number of iterations on coarse
+                                        levels
   --tol-residual arg (=0.0001)          tolerance for M-residual
+  --tol-coarse-residual arg (=0)        absolute tolerance for the residual on
+                                        coarse levels (0: off)
   --step-size arg (=1)                  step size for RGD
+  --coarse-step-size arg                step size for RGD on coarse levels
+                                        (default: --step-size)
   --line-search [=arg(=1)] (=0)         use armijo line search
+  --coarse-line-search [=arg(=1)]       use armijo line search on coarse levels
+                                        (default: --line-search)
   --ls-max-iter arg (=3)                maximum number of iterations for line
                                         search
   --ls-alpha arg (=1)                   alpha for armijo line search
@@ -125,7 +145,6 @@ multilevel options:
   --levels arg                          number of times to globally refine the
                                         mesh
   --multilevel arg                      levels for the multilevel hierarchy
-                                        (consecutive)
 
 Inner solver options:
   --solver arg (=cg)                    sparse solver (gmres|minres|cg)
@@ -134,32 +153,35 @@ Inner solver options:
   --max-inner arg (=500)                maximum number of iterations for sparse
                                         solver
   --tol-inner arg (=9.9999999999999995e-07)
-                                        tolerance for sparse solver, relative
-                                        to right-hand side
-  --tol-inner-res arg (=0.01)           tolerance for sparse solver, relative
-                                        to residual
+                                        tolerance of the sparse solves,
+                                        relative to the right-hand side, in (0,
+                                        1) (Gross-Pitaevskii: the solves with
+                                        M; solves with A: --tol-inner-a)
 
 FAS options:
   --kappa arg (=0.80000000000000004)    weight for ratio of restricted and
                                         coarse gradient
-  --eps arg (=0.0001)                   minimum norm of restricted gradient
-  --coarse-every arg (=2)               minimum number of fine steps before
-                                        coarse step is taken
+  --eps arg (=2e-08)                    minimum norm of restricted gradient
+  --coarse-every arg (=1)               minimum number of fine steps between
+                                        two coarse steps (0: coarse steps may
+                                        follow each other)
+
+Coarse model options:
   --metric arg (=mass)                  metric for coarse model
+                                        (none|frobenius|mass)
+  --metric-cond arg (=none)             metric for coarse condition evaluation
                                         (none|frobenius|mass)
   --transport arg (=mass)               vector transport operator
                                         (frobenius|mass|differential|adjoint_re
                                         striction|adjoint_differential|adjoint_
                                         restriction_frobenius|adjoint_different
                                         ial_frobenius|differential_frobenius)
-  --interpolate arg (=none)             galerkin condition on linear
-                                        interpolation (none|mass)
 
 Output options:
-  --output-bin [=arg(=)]                write all iterates in binary format,
+  --output-bin arg                      write all iterates in binary format,
                                         optionally with base name
                                         (--output-bin=<name>)
-  --output-vtk [=arg(=)]                write the solution in VTK format,
+  --output-vtk arg                      write the solution in VTK format,
                                         optionally with base name
                                         (--output-vtk=<name>)
   --output-every arg (=0)               with --output-vtk, also write every

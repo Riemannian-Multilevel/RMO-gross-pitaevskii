@@ -77,7 +77,8 @@ public:
 
     // Compute parameters for coarse model
     // Note that unlike the coarse models - which take a coarse vector as argument - this takes a fine vector.
-    // Models are based on the difference w of coarse gradients, and restricted fine gradients.
+    // The model is given by y and G w, built from the Euclidean derivative of the coarse objective at y and the
+    // restricted fine gradient (see the class comment).
 
     void update_model(const Vector<double>& x_fine)
     {
@@ -101,7 +102,7 @@ public:
 #ifdef CPU_TIME
         std::cerr << "[" << timer.cpu_time() << "] coarse: " << T_fine.id() << "-fine gradient\n";
 #endif
-        // tolerance from the residual of the fine objective
+        // inner solves with the tolerances of the functional's inverses, relative to the right-hand side
         T_fine.gradient(m_state.x, m_state.x_grad);
 
         AssertDimension(m_state.x_grad.size(), n_fine);

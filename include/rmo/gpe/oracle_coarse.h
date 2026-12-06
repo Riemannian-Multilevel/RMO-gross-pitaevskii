@@ -17,10 +17,11 @@
  * @brief Coarse oracles of the coarse models \f$ \Psi(\zeta) = E_c(\zeta) - \langle w, R_y^{-1}(\zeta) \rangle \f$
  * (see kernels.h), built on a CoarseOracleBase.
  *
- * The CoarseOracleBase computes the correction \f$ w = \grad E_c(y) - \mathcal{R} \grad E_f(x) \f$ from its coarse
- * and fine tilt oracles, and stores \f$ G w \f$ for their metric \f$ G \f$ (M or F), the inner product of the
- * model. The fine tilt oracle is a
- * level oracle, or a coarse oracle in a recursive cycle. The metric of the Riemannian gradient of \f$ \Psi \f$
+ * The CoarseOracleBase defines the correction \f$ w = \grad E_c(y) - \mathcal{R} \grad E_f(x) \f$ through its coarse
+ * and fine tilt oracles, whose metric \f$ G \f$ (M or F) is the inner product of the model. It does not compute
+ * \f$ w \f$: it stores a vector `Gw` with \f$ \mathrm{Gw}^\top v = \langle w, v \rangle_G \f$ for \f$ v \f$ in the
+ * tangent space at \f$ y \f$, i.e. \f$ G w \f$ up to a multiple of \f$ M y \f$ (see ropt/oracle_coarse.h). The fine
+ * tilt oracle is a level oracle, or a coarse oracle in a recursive cycle. The metric of the Riemannian gradient of \f$ \Psi \f$
  * may differ from that of the model:
  * - MassCoarseOracle: M-metric model, gradient in the M-metric;
  * - MassCoarseOracleEnergyAdaptive: M-metric model, gradient in the energy-adaptive metric;

@@ -8,7 +8,7 @@
 /**
  * @file
  * @brief Numerical kernels of the Gross-Pitaevskii oracles: eigenvalue residuals, Riemannian gradients on the
- * unit-mass sphere, and value, directional derivative and gradient of the coarse models. The M-norms of the
+ * unit-mass sphere, and value, Euclidean derivative and gradients of the coarse models. The M-norms of the
  * residuals, which the solvers report and stop on, are in residual.h.
  *
  * Arguments: the state `x` (coarse models: the variable `zeta`), the mass matrix `M`, the operator
@@ -18,8 +18,9 @@
  * \f$ \phi \f$ (`phi`), the correction \f$ w \f$, the inverse retraction \f$ R_\phi^{-1} \f$ of
  * ellipsoid::retract_inv_by_norm(), and the metric \f$ G \f$ of the correction term. The kernels take
  * \f$ G w \f$ (`Gw`): the model depends on \f$ w \f$ only through \f$ (G w)^\top v \f$ for \f$ v \f$ in the tangent
- * space at \f$ \phi \f$, so a multiple of \f$ M \phi \f$ added to `Gw` changes nothing. `coarse_mass_*` and
- * `coarse_frobenius_*` are the gradients of the coarse oracles with the M- and the F-metric model.
+ * space at \f$ \phi \f$, so a multiple of \f$ M \phi \f$ added to `Gw` changes nothing. coarse_mass_grad() and
+ * coarse_frobenius_grad() are the Riemannian gradients of a coarse model in the M- and the F-metric, the
+ * `*_energy_adaptive` kernels those in the energy-adaptive metric; given `Gw`, none depends on the metric of the model.
  *
  * Shared by the oracles (oracle.h, oracle_coarse.h), the iterations (iteration.h) and the tests.
  */
@@ -193,7 +194,6 @@ void coarse_differential(const MatrixTypeM& M, const MatrixTypeA& A, const Vecto
     dst.add(-1.0, grad_tilt);
 }
 
-// TODO: output directional derivative and riemannian gradient separately ("metric-free" line search)
 /**
  * @brief Riemannian gradient of the coarse model in the M-metric, \f$ M^{-1} r \f$ with the residual \f$ r \f$ of
  * coarse_eigen_residual().
@@ -215,8 +215,7 @@ void coarse_mass_grad(const MatrixType& M,
     M_inv.vmult(dst, r);
 }
 
-// TODO: output directional derivative and riemannian gradient separately ("metric-free" line search)
-//       tag- or class-based metric selection
+// TODO: tag- or class-based metric selection
 /**
  * @brief Riemannian gradient of the coarse model in the energy-adaptive metric, \f$ \Pi_A(A^{-1} r) \f$ with the
  * residual \f$ r \f$ of coarse_eigen_residual() and the \f$ A \f$-orthogonal projection \f$ \Pi_A \f$ onto
@@ -243,7 +242,6 @@ void coarse_mass_grad_energy_adaptive(const MatrixType& M, const InverseMatrixTy
 }
 
 // Frobenius gradient of the Frobenius coarse model
-// TODO: output directional derivative and riemannian gradient separately ("metric-free" line search)
 /** @brief Riemannian gradient of the coarse model in the F-metric; for the F-metric model \f$ G w = w \f$. */
 template <typename MatrixType>
 void coarse_frobenius_grad(const MatrixType& M, const MatrixType& A,

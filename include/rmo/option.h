@@ -197,7 +197,8 @@ inline po::options_description inner_cli_options() {
         ("max-inner", po::value<int>()->default_value(500),
             "maximum number of iterations for sparse solver")
         ("tol-inner", po::value<double>()->default_value(1e-6),
-            "tolerance for sparse solver, relative to right-hand side");
+            "tolerance of the sparse solves, relative to the right-hand side, in (0, 1) (Gross-Pitaevskii: the "
+            "solves with M; solves with A: --tol-inner-a)");
     return d;
 }
 
@@ -301,7 +302,7 @@ inline po::options_description gpe_cli_options() {
         ("seed", po::value<unsigned>()->default_value(default_seed),
             "seed of the random number generator")
         ("tol-inner-a", po::value<double>()->default_value(1e-2),
-            "tolerance of the solves with A, relative to the right-hand side (other solves: --tol-inner)");
+            "tolerance of the solves with A, relative to the right-hand side, in (0, 1) (other solves: --tol-inner)");
     return d;
 }
 
