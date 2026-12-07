@@ -18,9 +18,9 @@
  * \f$ \phi \f$ (`phi`), the correction \f$ w \f$, the inverse retraction \f$ R_\phi^{-1} \f$ of
  * ellipsoid::retract_inv_by_norm(), and the metric \f$ G \f$ of the correction term. The kernels take
  * \f$ G w \f$ (`Gw`): the model depends on \f$ w \f$ only through \f$ (G w)^\top v \f$ for \f$ v \f$ in the tangent
- * space at \f$ \phi \f$, so a multiple of \f$ M \phi \f$ added to `Gw` changes nothing. coarse_mass_grad() and
- * coarse_frobenius_grad() are the Riemannian gradients of a coarse model in the M- and the F-metric, the
- * `*_energy_adaptive` kernels those in the energy-adaptive metric; given `Gw`, none depends on the metric of the model.
+ * space at \f$ \phi \f$, so a multiple of \f$ M \phi \f$ added to `Gw` changes nothing. coarse_grad_mass(),
+ * coarse_grad_frobenius() and coarse_grad_energy_adaptive() are the Riemannian gradients of a coarse model in the M-,
+ * the F- and the energy-adaptive metric; given `Gw`, none depends on the metric of the model.
  *
  * Shared by the oracles (oracle.h, oracle_coarse.h), the iterations (iteration.h) and the tests.
  */
@@ -203,7 +203,7 @@ void coarse_differential(const MatrixTypeM& M, const MatrixTypeA& A, const Vecto
  * and the correction term subtracted afterwards would not: that right-hand side does not vanish.
  */
 template <typename MatrixType, typename InverseMatrixType>
-void coarse_mass_grad(const MatrixType& M,
+void coarse_grad_mass(const MatrixType& M,
                       const InverseMatrixType& M_inv,
                       const MatrixType& A,
                       const Vector<double>& zeta,
@@ -215,7 +215,6 @@ void coarse_mass_grad(const MatrixType& M,
     M_inv.vmult(dst, r);
 }
 
-// TODO: tag- or class-based metric selection
 /**
  * @brief Riemannian gradient of the coarse model in the energy-adaptive metric, \f$ \Pi_A(A^{-1} r) \f$ with the
  * residual \f$ r \f$ of coarse_eigen_residual() and the \f$ A \f$-orthogonal projection \f$ \Pi_A \f$ onto
@@ -228,11 +227,11 @@ void coarse_mass_grad(const MatrixType& M,
  * \f$ \zeta^\top M A^{-1} r \f$.
  */
 template <typename MatrixType, typename InverseMatrixType>
-void coarse_mass_grad_energy_adaptive(const MatrixType& M, const InverseMatrixType& A_inv, const MatrixType& A,
-                                      const Vector<double>& zeta,
-                                      const Vector<double>& phi,
-                                      const Vector<double>& Gw,
-                                      Vector<double>& dst)
+void coarse_grad_energy_adaptive(const MatrixType& M, const InverseMatrixType& A_inv, const MatrixType& A,
+                                 const Vector<double>& zeta,
+                                 const Vector<double>& phi,
+                                 const Vector<double>& Gw,
+                                 Vector<double>& dst)
 {
     const Vector<double> r = coarse_eigen_residual(A, M, zeta, phi, Gw);
     Vector<double> Ainv_r(zeta.size());
@@ -241,10 +240,9 @@ void coarse_mass_grad_energy_adaptive(const MatrixType& M, const InverseMatrixTy
     metric::energy::project_onto_tangent_space(A_inv, zeta, M, Ainv_r, dst);
 }
 
-// Frobenius gradient of the Frobenius coarse model
-/** @brief Riemannian gradient of the coarse model in the F-metric; for the F-metric model \f$ G w = w \f$. */
+/** @brief Riemannian gradient of the coarse model in the F-metric (for the F-metric model, \f$ G w = w \f$). */
 template <typename MatrixType>
-void coarse_frobenius_grad(const MatrixType& M, const MatrixType& A,
+void coarse_grad_frobenius(const MatrixType& M, const MatrixType& A,
                            const Vector<double>& zeta, const Vector<double>& phi,
                            const Vector<double>& Gw,
                            Vector<double>& dst)
@@ -266,50 +264,6 @@ void coarse_frobenius_grad(const MatrixType& M, const MatrixType& A,
 
     // 4. Project onto the tangent space using the Frobenius metric
     metric::frobenius::project_onto_tangent_space(zeta, M, u, dst);
-}
-
-// Energy-adaptive gradient of the Frobenius coarse model
-/**
- * @brief Riemannian gradient of the coarse model in the energy-adaptive metric, from its gradient in the F-metric
- * (coarse_frobenius_grad()).
- */
-template <typename MatrixType, typename InverseMatrixType>
-void coarse_frobenius_grad_energy_adaptive(const MatrixType& M,
-                                           const InverseMatrixType& A_inv,
-                                           const MatrixType& A,
-                                           const Vector<double>& zeta,
-                                           const Vector<double>& phi,
-                                           const Vector<double>& Gw,
-                                           Vector<double>& dst)
-{
-    // 1. Compute the coarse gradient in the Frobenius metric: \grad_{\rm e} q_k^{\rm GP}(\zeta)
-    Vector<double> grad_e(zeta.size());
-    coarse_frobenius_grad(M, A, zeta, phi, Gw, grad_e);
-
-    // 2. Apply the inverse operator: v = A_\zeta^{-1}(\grad_{\rm e} q_k^{\rm GP}(\zeta))
-    Vector<double> v(zeta.size());
-    A_inv.vmult(v, grad_e);
-
-    // 3. Compute M_H \zeta
-    Vector<double> Mzeta(zeta.size());
-    M.vmult(Mzeta, zeta);
-
-    // 4. Compute A_\zeta^{-1} M_H \zeta
-    Vector<double> Ainv_Mzeta(zeta.size());
-    A_inv.vmult(Ainv_Mzeta, Mzeta);
-
-    // 5. Compute Numerator: \zeta^\top M_H A_\zeta^{-1}(\grad_{\rm e} q_k^{\rm GP}(\zeta))
-    // By grouping, this is equivalent to the dot product of (M_H \zeta) and v
-    const double num = Mzeta * v;
-
-    // 6. Compute Denominator: \zeta^\top M_H A_\zeta^{-1} M_H \zeta
-    // By grouping, this is equivalent to the dot product of (M_H \zeta) and (A_\zeta^{-1} M_H \zeta)
-    const double denom = Mzeta * Ainv_Mzeta;
-    AssertThrow(denom > ZERO_ROUNDOFF, dealii::ExcInternalError("zeta^T M_H A^{-1} M_H zeta <= 0"));
-
-    // 7. Assemble the final formulation
-    dst = v;
-    dst.add(-num / denom, Ainv_Mzeta);
 }
 
 } // namespace rmo::gpe::kernels

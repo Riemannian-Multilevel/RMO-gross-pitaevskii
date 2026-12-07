@@ -24,10 +24,6 @@
 
 ## Code
 
-- **Coarse oracles.** Given `Gw`, the gradients of the coarse model do not depend on the metric of the model:
-  `MassCoarseOracleEnergyAdaptive` and `FrobeniusCoarseOracleEnergyAdaptive` compute the same vector. Name the
-  coarse oracles by the metric of their gradient, as the level oracles: `CoarseMassOracle` (M),
-  `CoarseFrobeniusOracle` (F), `CoarseEnergyOracle` (energy-adaptive, replaces both `*EnergyAdaptive` classes).
 - **Adjoint transports.** `AdjointTransport` with K = G reproduces `AdjointRestrictionTransport`,
   `AdjointDifferentialTransport`, `FrobeniusAdjointDifferentialTransport` and `FrobeniusProjectionTransport`,
   which it could replace.

@@ -215,12 +215,12 @@ int main(int argc, char* argv[])
                     transfer, point_transfer, M_c, M_f);
 
                 const auto mass = [&](const std::string& name, const VectorTransportBase& vector_transport) {
-                    check_coherence<dim, MassOracle, MassCoarseOracle, MassCoarseOracleEnergyAdaptive>(
+                    check_coherence<dim, MassOracle, CoarseMassOracle, CoarseEnergyOracle>(
                         report, prefix + "mass, " + name, *config, tol, builder_f, builder_c, func_f, func_c, manifold_c, point_transfer,
                         vector_transport);
                 };
                 const auto frobenius = [&](const std::string& name, const VectorTransportBase& vector_transport) {
-                    check_coherence<dim, FrobeniusOracle, FrobeniusCoarseOracle, FrobeniusCoarseOracleEnergyAdaptive>(
+                    check_coherence<dim, FrobeniusOracle, CoarseFrobeniusOracle, CoarseEnergyOracle>(
                         report, prefix + "frobenius, " + name, *config, tol, builder_f, builder_c, func_f, func_c, manifold_c,
                         point_transfer, vector_transport);
                 };

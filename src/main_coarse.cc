@@ -280,16 +280,16 @@ public:
         if (metric_t == MetricKind::FROBENIUS) {
             FrobeniusOracle<System> T_fine(*objective_mg[max_level]);
 
-            fas_solver->template cycle<FrobeniusOracle<System>, FrobeniusCoarseOracle<System>,
-                                       FrobeniusCoarseOracleEnergyAdaptive<System>, GrossPitaevskiiCoarseResidual<System>>(
+            fas_solver->template cycle<FrobeniusOracle<System>, CoarseFrobeniusOracle<System>,
+                                       CoarseEnergyOracle<System>, GrossPitaevskiiCoarseResidual<System>>(
                 O_fine, T_fine, O_fine.get_residual(), x0, m_levels.size() - 1, os
             );
         }
         else if (metric_t == MetricKind::MASS) {
             MassOracle<System> T_fine(*objective_mg[max_level]);
 
-            fas_solver->template cycle<MassOracle<System>, MassCoarseOracle<System>,
-                                       MassCoarseOracleEnergyAdaptive<System>, GrossPitaevskiiCoarseResidual<System>>(
+            fas_solver->template cycle<MassOracle<System>, CoarseMassOracle<System>,
+                                       CoarseEnergyOracle<System>, GrossPitaevskiiCoarseResidual<System>>(
                 O_fine, T_fine, O_fine.get_residual(), x0, m_levels.size() - 1, os
             );
         }

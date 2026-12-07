@@ -1,7 +1,7 @@
 /**
  * @file
  * @brief Taylor test of the Riemannian gradient kernels: the energy in the energy-adaptive, M- and F-metric, and the
- * coarse models in their own metric and in the energy-adaptive metric.
+ * M- and the F-metric coarse model in the energy-adaptive, M- and F-metric.
  *
  * At random points \f$ x \f$ and unit tangent vectors \f$ v \f$, the Taylor error
  * \f$ |f(R_x(t v)) - f(x) - t \langle \grad f(x), v \rangle_x| \f$ is \f$ O(t^2) \f$ exactly when the gradient is
@@ -406,6 +406,9 @@ int main(int argc, char* argv[])
                           "coarse_mass_energy", *config);
             check_problem(report, sphere, CoarseProblem<dim, FrobeniusModel, EnergyAdaptive>(sphere, w),
                           "coarse_frob_energy", *config);
+            // Gradients in the metric of the other model: the coarse oracles do not depend on the model metric
+            check_problem(report, sphere, CoarseProblem<dim, MassModel, Frobenius>(sphere, w), "coarse_mass_frob", *config);
+            check_problem(report, sphere, CoarseProblem<dim, FrobeniusModel, Mass>(sphere, w), "coarse_frob_mass", *config);
 
             check_shift_invariance(report, sphere, CoarseProblem<dim, MassModel, Mass>(sphere, w),
                                    "coarse_mass", *config);

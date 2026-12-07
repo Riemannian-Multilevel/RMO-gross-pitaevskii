@@ -10,8 +10,8 @@
  *
  * - Energy (grad_mass(), grad_energy_adaptive()): at the result \f$ x \f$ of a gradient descent, where the eigenvalue
  *   residual is below `--tol-residual`.
- * - Coarse models (coarse_mass_grad(), coarse_mass_grad_energy_adaptive(),
- *   coarse_frobenius_grad_energy_adaptive()): at \f$ \zeta = \phi \f$ for a random \f$ \phi \f$, with the correction
+ * - Coarse models (coarse_grad_mass(), coarse_grad_energy_adaptive()): at \f$ \zeta = \phi \f$ for a random
+ *   \f$ \phi \f$, with the correction
  *   \f$ G w = (1 - \delta) r \f$ for the eigenvalue residual \f$ r \f$ of the energy at \f$ \phi \f$. The residual
  *   of the coarse model at \f$ \phi \f$ is then \f$ \delta r \f$ (`--delta`).
  *
@@ -186,17 +186,13 @@ void check_kernels(CheckReport& report, const Config& config)
     Gw *= 1.0 - config.delta;
 
     for (const double eps : {1e-2, 1e-4}) {
-        kernels::coarse_mass_grad(M, M_inv, A, phi, phi, Gw, g);
-        kernels::coarse_mass_grad(M, RelativeInverse{M_inv, eps}, A, phi, phi, Gw, g_eps);
-        check("coarse_mass_grad", eps, relative_error(M, g_eps, g));
+        kernels::coarse_grad_mass(M, M_inv, A, phi, phi, Gw, g);
+        kernels::coarse_grad_mass(M, RelativeInverse{M_inv, eps}, A, phi, phi, Gw, g_eps);
+        check("coarse_grad_mass", eps, relative_error(M, g_eps, g));
 
-        kernels::coarse_mass_grad_energy_adaptive(M, A_inv, A, phi, phi, Gw, g);
-        kernels::coarse_mass_grad_energy_adaptive(M, RelativeInverse{A_inv, eps}, A, phi, phi, Gw, g_eps);
-        check("coarse_mass_grad_energy_adaptive", eps, relative_error(A, g_eps, g));
-
-        kernels::coarse_frobenius_grad_energy_adaptive(M, A_inv, A, phi, phi, Gw, g);
-        kernels::coarse_frobenius_grad_energy_adaptive(M, RelativeInverse{A_inv, eps}, A, phi, phi, Gw, g_eps);
-        check("coarse_frobenius_grad_energy_adaptive", eps, relative_error(A, g_eps, g));
+        kernels::coarse_grad_energy_adaptive(M, A_inv, A, phi, phi, Gw, g);
+        kernels::coarse_grad_energy_adaptive(M, RelativeInverse{A_inv, eps}, A, phi, phi, Gw, g_eps);
+        check("coarse_grad_energy_adaptive", eps, relative_error(A, g_eps, g));
     }
 }
 
