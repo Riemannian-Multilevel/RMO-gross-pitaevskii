@@ -92,8 +92,8 @@ public:
     }
 
     // TiltOracleType:       The oracle used to evaluate the coarse objective and build 'w' (e.g. MassOracle)
-    // TiltCoarseModelType:  The coarse oracle used for building 'w' (e.g. MassCoarseOracle)
-    // CoarseModelType:      The coarse descent model for gradients (e.g. MassCoarseOracleEnergyAdaptive)
+    // TiltCoarseModelType:  The coarse oracle used for building 'w' (e.g. CoarseMassOracle)
+    // CoarseModelType:      The coarse descent model for gradients (e.g. CoarseEnergyOracle)
     // CoarseResidualType:   The residual of the coarse model (e.g. GrossPitaevskiiCoarseResidual)
     // OracleBase&:          The oracle used to evaluate the level objective
     // ResidualBase&:        The residual of the level problem, e.g. the residual owned by O_level
@@ -205,9 +205,9 @@ public:
         // Required to evaluate the coarse condition
         // Note: CoarseOracleBase is problem-independent and only depends on the OracleBase interface
         // Recursive call (example)
-        // - T_level:  MassCoarseOracle
+        // - T_level:  CoarseMassOracle
         // - T_coarse: MassOracle
-        // - O_level:  MassCoarseOracleEnergyAdaptive
+        // - O_level:  CoarseEnergyOracle
         CoarseOracleBase qk_base(T_level, T_coarse, *m_manifold_mg[coarse_level],
             *m_point_transfer_mg[level], *m_vector_transport_mg[level]);
         // Evaluation of coarse model gradient  (-> descent direction, A-gradient)
