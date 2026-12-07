@@ -24,7 +24,7 @@ namespace rmo
  * @return The accepted step size, or 0 if no step was accepted before the step size fell below options.ls.min or
  * within options.ls.max_iter trials; then @p x and the oracle are unchanged.
  */
-// TODO: the oracle state (e.g. M_phiphi) is reassembled for every trial point and restored after a rejection,
+// TODO: the oracle state (e.g. M_phiphi) is reassembled for every trial point and restored after a failed search,
 //       since it is not copied
 template <typename VectorType, typename OracleType>
 double armijo_line_search(OracleType& oracle,
@@ -48,8 +48,9 @@ double armijo_line_search(OracleType& oracle,
     // 8.5.1.3 (standard lower bound on error |fl(f(x) - f(x)| < \eps_A)
     const double eps = std::numeric_limits<double>::epsilon();
     const double noise_tol = 10.0 * eps * (1.0 + std::abs(fx));
+    unsigned int ls_iter = 0;
 
-    for (unsigned int ls_iter = 0; ls_iter < options.ls.max_iter; ++ls_iter) {
+    for (; ls_iter < options.ls.max_iter; ++ls_iter) {
         // Compute tentative step alpha*eta_x and retract
         VectorType step(eta);
         step *= alpha;
@@ -66,10 +67,10 @@ double armijo_line_search(OracleType& oracle,
             x = x_trial;    // step accepted, write x
             return alpha;
         }
-        oracle.update(x);   // step discarded, restore original state
 
         // No sufficient decrease down to the smallest step size: reject, as for max_iter below
         if (alpha < options.ls.min) {
+            oracle.update(x);   // step discarded, restore original state
             return 0.0;
         }
 
@@ -78,6 +79,9 @@ double armijo_line_search(OracleType& oracle,
     }
     std::cerr << "Warning: Armijo line search hit max iterations ("
               << options.ls.max_iter << ")." << std::endl;
+    if (ls_iter > 0) {
+        oracle.update(x);   // step discarded, restore original state
+    }
     // No step accepted: x and the oracle state are unchanged. Returning 0 (not options.ls.min) lets callers
     // detect the stalled search, see cycle_smooth() and GradientDescent::cycle().
     return 0.0;
