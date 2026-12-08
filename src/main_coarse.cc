@@ -15,6 +15,8 @@
 
 #include <fmt/format.h>
 
+#include <type_traits>
+
 using namespace dealii;
 using namespace rmo;
 using namespace rmo::gpe;
@@ -252,7 +254,7 @@ public:
         has_transfers = true;
     }
 
-    void run(Vector<double>& x0, MetricKind metric_t, FAS_Options options_fas,
+    void run(Vector<double>& x0, MetricKind metric_t, MetricKind grad_t, FAS_Options options_fas,
              DescentOptions options_gd, DescentOptions options_gd_coarse,
              bool keep_history, bool simple_table, std::ostream& os)
     {
@@ -277,21 +279,32 @@ public:
         // Execute the cycle on the finest level
         EnergyOracle<System> O_fine(*objective_mg[max_level]);
 
+        // Tilt oracles in the metric of the coarse model; the descent on coarse levels with the gradient in the
+        // metric grad_t (type tags: std::type_identity)
+        auto run_cycle = [&]<typename TiltOracleType, typename TiltCoarseOracleType>(
+            TiltOracleType& T_fine, std::type_identity<TiltCoarseOracleType>)
+        {
+            auto with_model = [&]<typename CoarseModelType>(std::type_identity<CoarseModelType>) {
+                fas_solver->template cycle<TiltOracleType, TiltCoarseOracleType, CoarseModelType,
+                                           GrossPitaevskiiCoarseResidual<System>>(
+                    O_fine, T_fine, O_fine.get_residual(), x0, m_levels.size() - 1, os
+                );
+            };
+            switch (grad_t) {
+                case MetricKind::ENERGY_ADAPTIVE: with_model(std::type_identity<CoarseEnergyOracle<System>>{});    break;
+                case MetricKind::MASS:            with_model(std::type_identity<CoarseMassOracle<System>>{});      break;
+                case MetricKind::FROBENIUS:       with_model(std::type_identity<CoarseFrobeniusOracle<System>>{}); break;
+                default: throw std::invalid_argument("unsupported gradient metric for coarse levels");
+            }
+        };
+
         if (metric_t == MetricKind::FROBENIUS) {
             FrobeniusOracle<System> T_fine(*objective_mg[max_level]);
-
-            fas_solver->template cycle<FrobeniusOracle<System>, CoarseFrobeniusOracle<System>,
-                                       CoarseEnergyOracle<System>, GrossPitaevskiiCoarseResidual<System>>(
-                O_fine, T_fine, O_fine.get_residual(), x0, m_levels.size() - 1, os
-            );
+            run_cycle(T_fine, std::type_identity<CoarseFrobeniusOracle<System>>{});
         }
         else if (metric_t == MetricKind::MASS) {
             MassOracle<System> T_fine(*objective_mg[max_level]);
-
-            fas_solver->template cycle<MassOracle<System>, CoarseMassOracle<System>,
-                                       CoarseEnergyOracle<System>, GrossPitaevskiiCoarseResidual<System>>(
-                O_fine, T_fine, O_fine.get_residual(), x0, m_levels.size() - 1, os
-            );
+            run_cycle(T_fine, std::type_identity<CoarseMassOracle<System>>{});
         }
         else if (metric_t == MetricKind::ENERGY_ADAPTIVE) {
             throw std::invalid_argument("metric not supported for coarse model");
@@ -415,8 +428,8 @@ static void run_experiment(const ProgramOptions& opts)
         // Starting value on the sphere
         ellipsoid::retract_by_norm(context.get_M(), x0);
 
-        context.run(x0, opts.coarse_model.metric_t, opts.fas, opts.descent, opts.descent_coarse,
-                    keep_history, opts.output.simple_table, std::cout);
+        context.run(x0, opts.coarse_model.metric_t, opts.coarse_model.grad_t, opts.fas, opts.descent,
+                    opts.descent_coarse, keep_history, opts.output.simple_table, std::cout);
 
         if (opts.output.output_bin) {
             // TODO: Additional ML parameters in the default name?  (map for short names, e.g. OPTICAL_LATTICE -> ol)

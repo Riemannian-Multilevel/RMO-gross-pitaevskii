@@ -267,7 +267,7 @@ BOOST_DESCRIBE_STRUCT(GPE_Options, (),
 BOOST_DESCRIBE_ENUM(Potential, ZERO, CONSTANT, SQUARE, OPTICAL_LATTICE, EXPRESSION);
 BOOST_DESCRIBE_ENUM(InitialValue, CONSTANT, COSINE, RANDOM);
 BOOST_DESCRIBE_STRUCT(CoarseModelOptions, (),
-    (metric_t, transport_t));
+    (metric_t, grad_t, transport_t));
 BOOST_DESCRIBE_ENUM(Transport, FROBENIUS, MASS, DIFFERENTIAL, ADJOINT_RESTRICTION, ADJOINT_DIFFERENTIAL,
                     ADJOINT_RESTRICTION_FROBENIUS, ADJOINT_DIFFERENTIAL_FROBENIUS, DIFFERENTIAL_FROBENIUS);
 
@@ -371,6 +371,8 @@ inline po::options_description coarse_model_cli_options()
             "metric for coarse model (none|frobenius|mass)")
         ("metric-cond", po::value<std::string>()->default_value("none"),
             "metric for coarse condition evaluation (none|frobenius|mass)")
+        ("metric-coarse-grad", po::value<std::string>()->default_value("energy_adaptive"),
+            "metric of the gradient for the descent on coarse levels (energy_adaptive|mass|frobenius)")
         // ("metric-smooth", po::value<std::string>()->default_value("energy_adaptive"),
         //     "metric for smoother (energy_adaptive|mass|frobenius)")
         ("transport", po::value<std::string>()->default_value("mass"),
@@ -383,11 +385,16 @@ inline void apply_coarse_model_options(const po::variables_map& vm, CoarseModelO
 {
     const auto metric_str = upper(vm["metric"].as<std::string>());
     const auto ccond_str  = upper(vm["metric-cond"].as<std::string>());
+    const auto grad_str   = upper(vm["metric-coarse-grad"].as<std::string>());
     const auto transp_str = upper(vm["transport"].as<std::string>());
     // const auto smooth_str = upper(vm["metric-smooth"].as<std::string>());
 
     options_cm.metric_t    = string_to_enum<MetricKind>(metric_str);
     options_cm.ccond_t     = string_to_enum<MetricKind>(ccond_str);
+    options_cm.grad_t      = string_to_enum<MetricKind>(grad_str);
+    if (options_cm.grad_t == MetricKind::NONE) {
+        throw std::invalid_argument("--metric-coarse-grad must be energy_adaptive, mass or frobenius");
+    }
     // options_cm.smooth_t    = string_to_enum<MetricKind>(smooth_str);
     options_cm.transport_t = string_to_enum<Transport>(transp_str);
 }
