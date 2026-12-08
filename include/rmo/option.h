@@ -19,7 +19,7 @@ namespace rmo
 namespace po = boost::program_options;
 
 BOOST_DESCRIBE_STRUCT(DescentOptions, (),
-    (tol_residual, step_size, max_iter, line_search, ls));
+    (tol_residual, step_size, max_iter, line_search, step_rule, ls));
 BOOST_DESCRIBE_STRUCT(DescentOptions::LineSearchOptions, (),
     (max_iter, alpha, beta, sigma, min));
 BOOST_DESCRIBE_STRUCT(SolverOptions, (),
@@ -38,6 +38,7 @@ BOOST_DESCRIBE_ENUM(SolverMethod, GMRES, MINRES, CG);
 BOOST_DESCRIBE_ENUM(Precondition, NONE, DIAGONAL, SPARSE_ILU, AMG);
 BOOST_DESCRIBE_ENUM(MeshKind, QUADRILATERAL, SIMPLEX);
 BOOST_DESCRIBE_ENUM(MetricKind, NONE, FROBENIUS, MASS, ENERGY_ADAPTIVE)
+BOOST_DESCRIBE_ENUM(StepRule, ARMIJO, BB);
 
 
 // ---------- MG_Options ----------
@@ -134,6 +135,13 @@ inline po::options_description descent_cli_options() {
             "use armijo line search")
         ("coarse-line-search", po::value<bool>()->implicit_value(true),
             "use armijo line search on coarse levels (default: --line-search)")
+        ("step-rule", po::value<std::string>()->default_value("armijo"),
+            "gradient steps (armijo|bb): armijo: line search from --ls-alpha; bb: line search from the "
+            "Barzilai-Borwein step (needs --line-search). A gradient step that does not start where the previous "
+            "gradient step on its level ended (the first of a descent or of a visit of a level, the first after a "
+            "coarse correction) starts from the last step on that level (bb). Coarse corrections: armijo")
+        ("coarse-step-rule", po::value<std::string>(),
+            "gradient steps on coarse levels (default: --step-rule)")
         ("ls-max-iter", po::value<int>()->default_value(3),
             "maximum number of iterations for line search")
         ("ls-alpha", po::value<double>()->default_value(1.0),
@@ -157,6 +165,7 @@ inline void apply_descent_options(const po::variables_map& vm, DescentOptions& o
     options_rgd.ls.beta      = vm["ls-beta"].as<double>();
     options_rgd.ls.sigma     = vm["ls-sigma"].as<double>();
     options_rgd.ls.min       = vm["ls-min"].as<double>();
+    options_rgd.step_rule    = string_to_enum<StepRule>(upper(vm["step-rule"].as<std::string>()));
 }
 
 // Expects options_rgd_coarse to hold the fine options: the line search and the step size keep the fine
@@ -169,6 +178,9 @@ inline void apply_coarse_descent_options(const po::variables_map& vm, DescentOpt
     }
     if (vm.count("coarse-step-size")) {
         options_rgd_coarse.step_size = vm["coarse-step-size"].as<double>();
+    }
+    if (vm.count("coarse-step-rule")) {
+        options_rgd_coarse.step_rule = string_to_enum<StepRule>(upper(vm["coarse-step-rule"].as<std::string>()));
     }
 }
 

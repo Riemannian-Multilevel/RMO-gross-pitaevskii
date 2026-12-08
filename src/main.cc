@@ -58,7 +58,8 @@ static void solve(const ProgramOptions& opts)
         EnergyOracle<System> oracle(gp);
 
         // Termination criterion for gradient descent
-        GradientDescent solver(oracle, oracle.get_residual(), manifold, opts.descent);
+        auto line_search = make_line_search(opts.descent, opts.descent.step_rule);
+        GradientDescent solver(oracle, oracle.get_residual(), manifold, *line_search, opts.descent);
         auto observer = make_table_observer<CycleInfo>(opts.output.simple_table, std::cout);
         solver.set_observer(*observer);
         solver.keep_history(opts.output.output_vtk);

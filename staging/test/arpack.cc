@@ -147,7 +147,8 @@ void check_linear_minimizer(CheckReport& report, const Config& config)
 
     const UnitMassSphere<OperatorType> manifold(objective.get_M());
     EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(objective);
-    GradientDescent solver(oracle, oracle.get_residual(), manifold, config.descent);
+    auto line_search = make_line_search(config.descent, config.descent.step_rule);
+    GradientDescent solver(oracle, oracle.get_residual(), manifold, *line_search, config.descent);
     ConvergenceTableObserver<CycleInfo> observer;
     solver.set_observer(observer);
     solver.cycle(x, std::cout);

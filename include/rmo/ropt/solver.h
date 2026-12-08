@@ -102,45 +102,23 @@ public:
 };
 
 
-//! One descent step along @p eta from @p x: Armijo line search or fixed step size (options_gd.line_search). Updates
-//! @p x and the oracle to the new point, and returns the step size and the elapsed time.
-template <typename Oracle>
-CycleInfo cycle_smooth(Oracle& O_fine, const ManifoldBase& manifold,
-                       Vector<double>& x, const Vector<double>& eta,
-                       double dir_deriv,
-                       const dealii::Timer& timer,
-                       DescentOptions options_gd)
+//! One descent step along @p eta from @p x by @p line_search. Updates @p x and the oracle to the new point, and
+//! returns the step size (status ERROR: no step taken) and the elapsed time.
+inline CycleInfo cycle_smooth(LineSearchBase& line_search, OracleBase& O_fine, const ManifoldBase& manifold,
+                              Vector<double>& x, const Vector<double>& eta,
+                              double dir_deriv,
+                              const dealii::Timer& timer)
 {
-    double step_size = options_gd.step_size;
+#ifdef CPU_TIME
+    std::cerr << "[" << timer.cpu_time() << "] " << "fine: step" << std::endl;
+#endif
+    // Runs O_fine.update(x)
+    const double step_size = line_search.search(O_fine, manifold, x, eta, dir_deriv);
     auto status = CycleStatus::STEP;
-
-    // Update point (fixed step or line search)
-    if (options_gd.line_search) {
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] " << "fine: line search" << std::endl;
-#endif
-        double Ex = O_fine.value(x);
-
-        // Runs O_fine.update(x)
-        step_size = armijo_line_search(O_fine, manifold, x, eta, Ex, dir_deriv, options_gd);
-
-        if (step_size == 0.0) {
-            std::cerr << "  -> Step rejected by line search." << std::endl;
-            status = CycleStatus::ERROR;
-        }
+    if (step_size == 0.0) {
+        std::cerr << "  -> Step rejected by line search." << std::endl;
+        status = CycleStatus::ERROR;
     }
-    else {
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] " << "fine: retraction" << std::endl;
-#endif
-        manifold.retract(eta, x, options_gd.step_size);   // update y
-
-#ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] " << "fine: assembly" << std::endl;
-#endif
-        O_fine.update(x);
-    }
-
     return {.step = step_size, .elapsed = timer.cpu_time(), .status = status};
 }
 
@@ -167,17 +145,20 @@ cycle_eval(const Oracle& O, const ResidualBase& R, const Vector<double>& y,
 }
 
 
-//! Riemannian gradient descent on one level; stops when the residual is below options_gd.tol_residual.
+//! Riemannian gradient descent on one level, with the steps of a line search; stops when the residual is below
+//! options_gd.tol_residual or after options_gd.max_iter steps.
 class GradientDescent : public SolverBase
 {
 public:
     // O_fine: oracle used for computing gradient descent steps on the fine level
     // R_fine: residual of the fine problem (stopping criterion), e.g. the residual owned by the oracle
+    // line_search: steps along the negative gradient (e.g. make_line_search())
     GradientDescent(OracleBase& O_fine, const ResidualBase& R_fine, const ManifoldBase& manifold,
-                    DescentOptions options_gd)
+                    LineSearchBase& line_search, DescentOptions options_gd)
         : O_fine(O_fine)
         , R_fine(R_fine)
         , manifold(manifold)
+        , line_search(line_search)
         , options_gd(options_gd)
     {
         // A residual of another problem (e.g. another level) has another dimension
@@ -185,8 +166,8 @@ public:
     }
 
     // R_fine and manifold are stored by reference: reject temporaries, which would dangle after construction
-    GradientDescent(OracleBase&, const ResidualBase&&, const ManifoldBase&, DescentOptions) = delete;
-    GradientDescent(OracleBase&, const ResidualBase&, const ManifoldBase&&, DescentOptions) = delete;
+    GradientDescent(OracleBase&, const ResidualBase&&, const ManifoldBase&, LineSearchBase&, DescentOptions) = delete;
+    GradientDescent(OracleBase&, const ResidualBase&, const ManifoldBase&&, LineSearchBase&, DescentOptions) = delete;
 
     void cycle(Vector<double>& x) override
     {
@@ -217,6 +198,9 @@ public:
             return;
         }
 
+        // A new descent: the steps do not continue from those of a previous call
+        line_search.clear();
+
         // Execute gradient descent iterations
         for (unsigned i = 1; i <= options_gd.max_iter; i++) {
             // Update gradient
@@ -232,7 +216,7 @@ public:
 
             // Evaluate directional derivative in A-norm
             // -> runs OracleBase::update()
-            CycleInfo info = cycle_smooth(O_fine, manifold, x, dk, dir_deriv, timer, options_gd);
+            CycleInfo info = cycle_smooth(line_search, O_fine, manifold, x, dk, dir_deriv, timer);
             info.iter      = i;
             info.coarse    = CoarseStep::NONE;
             info.lac_iter  = info_grad.num_iter;
@@ -278,6 +262,7 @@ private:
     OracleBase& O_fine;
     const ResidualBase& R_fine;
     const ManifoldBase& manifold;
+    LineSearchBase& line_search;
     DescentOptions options_gd;
 
     bool m_keep_history = true;

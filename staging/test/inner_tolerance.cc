@@ -147,7 +147,8 @@ void check_kernels(CheckReport& report, const Config& config)
     {
         const UnitMassSphere<typename Functional::Operator> manifold(M);
         EnergyOracle<System> oracle(func);
-        GradientDescent solver(oracle, oracle.get_residual(), manifold, config.descent);
+        auto line_search = make_line_search(config.descent, config.descent.step_rule);
+        GradientDescent solver(oracle, oracle.get_residual(), manifold, *line_search, config.descent);
         solver.cycle(x);
         report.info("eigenvalue residual after the gradient descent", sci(oracle.get_residual().residual(x)));
     }

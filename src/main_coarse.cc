@@ -141,7 +141,9 @@ public:
         }
 
         // 3. Execute the single-level gradient descent cycle
-        solver = std::make_unique<GradientDescent>(*oracle, oracle->get_residual(), *manifold, options_gd);
+        line_search = make_line_search(options_gd, options_gd.step_rule);
+        solver = std::make_unique<GradientDescent>(*oracle, oracle->get_residual(), *manifold, *line_search,
+                                                   options_gd);
         observer = make_table_observer<CycleInfo>(simple_table, os);
         solver->set_observer(*observer);
         solver->keep_history(keep_history);
@@ -160,6 +162,7 @@ private:
     DescentOptions options_gd;
 
     std::unique_ptr<IterationObserver<CycleInfo>> observer;
+    std::shared_ptr<LineSearchBase> line_search;   // used by solver: declared (destroyed) before (after) it
     std::unique_ptr<GradientDescent> solver;
 };
 
@@ -262,14 +265,19 @@ public:
             throw dealii::ExcNotInitialized();
         }
 
-        // Set descent options for each level
+        // Set descent options and line searches for each level: the step rule for the gradient steps, Armijo from
+        // ls.alpha for the coarse corrections
+        MGLevelObject<LevelLineSearch> line_search_mg(min_level, max_level);
         for (auto l: m_levels) {
             options_descent_mg[l] = (l == max_level) ? options_gd : options_gd_coarse;
+            const DescentOptions& options = options_descent_mg[l];
+            line_search_mg[l] = {make_line_search(options, options.step_rule),
+                                 make_line_search(options, StepRule::ARMIJO)};
         }
 
         fas_solver = std::make_unique<FullApproximationScheme<Functional>>(
             manifold_mg, point_transfer_mg, vector_transport_mg, objective_mg, m_levels,
-            options_descent_mg, options_fas, cond_metric_mg
+            options_descent_mg, line_search_mg, options_fas, cond_metric_mg
         );
 
         observer = make_table_observer<CycleInfo>(simple_table, os, min_level, max_level);

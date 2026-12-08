@@ -65,6 +65,13 @@ enum class MetricKind
     ENERGY_ADAPTIVE
 };
 
+// Initial step of the line search of the gradient steps of a descent, see make_line_search() (descent.h)
+enum class StepRule
+{
+    ARMIJO, // line search from ls.alpha, or the fixed step_size without line search
+    BB      // line search from the Barzilai-Borwein step
+};
+
 // ----- Option structures
 struct DescentOptions
 {
@@ -73,6 +80,7 @@ struct DescentOptions
     double step_size;           // fixed step-size used in iteration steps
     unsigned int max_iter;      // maximum GD iterations
     bool line_search;           // determine step-size by line search
+    StepRule step_rule = StepRule::ARMIJO;  // step of the gradient steps
 
     struct LineSearchOptions
     {

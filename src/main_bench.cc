@@ -144,7 +144,9 @@ int main(int argc, char* argv[])
                         UnitMassSphere<OperatorType> manifold(gp_func.get_M());
                         EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(gp_func);
 
-                        GradientDescent solver(oracle, oracle.get_residual(), manifold, options_gd_level[ref]);
+                        const DescentOptions& options_ref = options_gd_level[ref];
+                        auto line_search = make_line_search(options_ref, options_ref.step_rule);
+                        GradientDescent solver(oracle, oracle.get_residual(), manifold, *line_search, options_ref);
                         ConvergenceTableObserver<CycleInfo> conv_observer;
                         solver.set_observer(conv_observer);
 
@@ -175,7 +177,8 @@ int main(int argc, char* argv[])
                 UnitMassSphere<OperatorType> manifold(gp_func.get_M());
                 EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(gp_func);
 
-                GradientDescent solver(oracle, oracle.get_residual(), manifold, options_gd);
+                auto line_search = make_line_search(options_gd, options_gd.step_rule);
+                GradientDescent solver(oracle, oracle.get_residual(), manifold, *line_search, options_gd);
                 ConvergenceTableObserver<CycleInfo> conv_observer;
                 solver.set_observer(conv_observer);
                 solver.cycle(y0_fine, file);  // cycle() updates the iterate in place

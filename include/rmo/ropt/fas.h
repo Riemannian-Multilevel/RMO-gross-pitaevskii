@@ -36,6 +36,18 @@ using dealii::MGLevelObject;
 
 using LevelMetric = std::shared_ptr<const MetricBase>;
 
+//! Line searches on one level of FullApproximationScheme: of the gradient steps, and of the coarse corrections.
+//! Separate objects, so that a line search with a history of its steps (BarzilaiBorweinLineSearch) sees only the
+//! gradient steps; both may be the same object if it has none. The coarsest level has no corrections.
+//! FullApproximationScheme clears the line search of the gradient steps (LineSearchBase::clear()) at the start of
+//! each visit of the level (a new coarse model) and after each taken coarse correction; it does not clear the one of
+//! the corrections.
+struct LevelLineSearch
+{
+    std::shared_ptr<LineSearchBase> gradient;
+    std::shared_ptr<LineSearchBase> correction;
+};
+
 
 /**
  * @brief Multilevel Riemannian optimization: descent on each level, with coarse corrections from coarse models
@@ -47,6 +59,7 @@ class FullApproximationScheme : public ObservableSolver<CycleInfo>
 {
 public:
     // Components are sorted in ascending level of discretization (from coarse to fine)
+    // line_search_mg[l]: line searches on level l, see LevelLineSearch
     // cond_metric_mg[l]: metric on level l for the coarse condition, see LevelMetric
     // TODO: dependency injection
     FullApproximationScheme(MGLevelObject<std::shared_ptr<ManifoldBase>>          manifold_mg,
@@ -55,6 +68,7 @@ public:
                             MGLevelObject<std::shared_ptr<Functional>>            objective_mg,
                             const std::vector<unsigned> &level_indices,
                             MGLevelObject<DescentOptions>  options_descent_mg,
+                            MGLevelObject<LevelLineSearch> line_search_mg,
                             FAS_Options options_fas,
                             std::optional<MGLevelObject<LevelMetric>> cond_metric_mg = std::nullopt)
         : level_indices(level_indices)
@@ -67,6 +81,7 @@ public:
                                                                              m_manifold_mg.max_level()))
         , m_objective_mg        (std::move(objective_mg))
         , options_descent_mg    (std::move(options_descent_mg))
+        , m_line_search_mg      (std::move(line_search_mg))
         , options_fas(options_fas)
     {
         // Check that level indices are strictly ascending
@@ -84,6 +99,8 @@ public:
         AssertDimension(m_objective_mg.max_level(),        max_level);
         AssertDimension(m_cond_metric_mg.min_level(),      min_level);
         AssertDimension(m_cond_metric_mg.max_level(),      max_level);
+        AssertDimension(m_line_search_mg.min_level(),      min_level);
+        AssertDimension(m_line_search_mg.max_level(),      max_level);
 
         // Check that level indices are contained within MGLevelObject
         AssertIndexRange(min_level, level_indices.front()+1);  // open range
@@ -133,6 +150,11 @@ public:
         // so this update is visible to T_level as well.
         O_level.update(x);
 
+        // Line searches of the gradient steps and of the coarse corrections on this level. The functional (coarse
+        // model) is new on every visit: the gradient steps do not continue from those of the previous visit.
+        const LevelLineSearch& line_search = m_line_search_mg[level];
+        line_search.gradient->clear();
+
         // Solve on coarsest level
         if (level_idx == 0) {
             // Evaluate starting value
@@ -164,8 +186,8 @@ public:
 
                 // Pass level manifold into cycle_smooth()
                 // -> runs O_level.update(x)
-                CycleInfo info = cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv,
-                    timer, options_descent_mg[level]);
+                CycleInfo info = cycle_smooth(*line_search.gradient, O_level, *m_manifold_mg[level], x, dk,
+                    dir_deriv, timer);
                 info.iter      = i;
                 info.coarse    = CoarseStep::NONE;
                 info.lac_iter  = info_grad.num_iter;
@@ -313,8 +335,8 @@ public:
 
                     // Pass fine_manifold into cycle_smooth
                     // -> runs O_level.update(x)
-                    CycleInfo info = cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv,
-                        timer, options_descent_mg[level]);
+                    CycleInfo info = cycle_smooth(*line_search.correction, O_level, *m_manifold_mg[level], x, dk,
+                        dir_deriv, timer);
 
                     // Avoid a stalling line search where the solution x does not change.
                     // Instead of terminating the entire cycle when a coarse direction caused a stall (`break`),
@@ -327,6 +349,9 @@ public:
                         coarse_step = CoarseStep::DISCARDED;
                         goto fine_step;
                     }
+                    // The next gradient step does not continue from the previous one: the correction moved x
+                    line_search.gradient->clear();
+
                     info.iter      = i;
                     info.coarse    = CoarseStep::TAKEN;
                     info.lac_iter  = 0;
@@ -364,8 +389,8 @@ fine_step:
 
                 // Pass fine_manifold into cycle_smooth
                 // -> runs O_fine.update(x)
-                CycleInfo info = cycle_smooth(O_level, *m_manifold_mg[level], x, dk, dir_deriv,
-                    timer, options_descent_mg[level]);
+                CycleInfo info = cycle_smooth(*line_search.gradient, O_level, *m_manifold_mg[level], x, dk,
+                    dir_deriv, timer);
                 info.iter      = i;
                 info.coarse    = coarse_step;
                 info.lac_iter  = info_grad.num_iter;
@@ -435,6 +460,7 @@ private:
     MGLevelObject<LevelMetric>                            m_cond_metric_mg;
     MGLevelObject<std::shared_ptr<Functional>>            m_objective_mg;
     MGLevelObject<DescentOptions>                         options_descent_mg;
+    MGLevelObject<LevelLineSearch>                        m_line_search_mg;
     FAS_Options                                           options_fas;
 
     bool m_keep_history = true;
