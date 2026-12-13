@@ -224,7 +224,8 @@ void coarse_grad_mass(const MatrixType& M,
  * \f$ \zeta - A^{-1} \mathrm{D}R_\phi^{-1}(\zeta)^\top G w \f$ by a multiple of \f$ A^{-1} M \zeta \f$, which
  * \f$ \Pi_A \f$ removes. Both solves then have errors relative to the gradient: \f$ r \f$ vanishes at the critical
  * points of the coarse model, and the error of \f$ A^{-1} M \zeta \f$ enters with the factor
- * \f$ \zeta^\top M A^{-1} r \f$.
+ * \f$ \zeta^\top M A^{-1} r \f$: an error \f$ e \f$ of \f$ A^{-1} M \zeta \f$ changes the result by
+ * \f[ -\frac{\zeta^\top M A^{-1} r}{\zeta^\top M (A^{-1} M \zeta + e)} \, \Pi_A e. \f]
  */
 template <typename MatrixType, typename InverseMatrixType>
 void coarse_grad_energy_adaptive(const MatrixType& M, const InverseMatrixType& A_inv, const MatrixType& A,

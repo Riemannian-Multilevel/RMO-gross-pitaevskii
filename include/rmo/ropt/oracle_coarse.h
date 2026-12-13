@@ -26,7 +26,7 @@ struct CoarseState
     Vector<double> y;             // restricted point (base point for coarse model)
     Vector<double> x_grad;        // fine gradient
     Vector<double> x_grad_restr;  // restricted gradient
-    Vector<double> Gw;            // correction: Gw^T v = <w, v>_G for v in the tangent space at y
+    Vector<double> Gw;            // correction: Gw^T v = <w, v>_G for v in the tangent space at y (G symmetric)
 
     CoarseState(unsigned n_fine, unsigned n_coarse)
         : x(n_fine)
@@ -122,6 +122,7 @@ public:
         T_coarse.differential(m_state.y, m_state.Gw);
         AssertDimension(m_state.Gw.size(), n_coarse);
 
+        // A state-dependent G (e.g. A(y)) refers to the point of the last update: T_coarse.update(y) above
         Vector<double> G_x_grad_restr(n_coarse);
         T_coarse.metric().apply(G_x_grad_restr, m_state.x_grad_restr);
         m_state.Gw.add(-1.0, G_x_grad_restr);
