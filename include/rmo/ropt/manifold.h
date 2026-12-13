@@ -1,8 +1,5 @@
 #ifndef RMO_ROPT_MANIFOLD_H
 #define RMO_ROPT_MANIFOLD_H
-#ifndef ZERO_ROUNDOFF
-#define ZERO_ROUNDOFF 1e-15
-#endif
 
 #include <rmo/lac.h>
 #include <rmo/util/random.h>

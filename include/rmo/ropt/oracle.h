@@ -19,14 +19,12 @@ namespace rmo
 // TODO: fields for gradient evaluation of general problems
 struct GradInfo
 {
-    double   residual;
-    unsigned num_iter;
-    double   tolerance;
+    unsigned num_iter;      // iterations of all inner solves of the gradient
     double   elapsed_time;
 };
 
 /**
- * @brief Objective evaluated at the point of the last update(): value, directional derivative, and Riemannian
+ * @brief Objective evaluated at the point of the last update(): value, Euclidean derivative, and Riemannian
  * gradient in the oracle's metric().
  */
 class OracleBase
@@ -44,14 +42,13 @@ public:
     //       check marker `needs_assembly`
     [[nodiscard]] virtual double value(const Vector<double>&) const = 0;
 
-    // TODO: Compute directional derivative and Riemannian gradient successively
-    [[nodiscard]] virtual double directional_derivative(const Vector<double>&, const Vector<double>&) const = 0;
+    //! Euclidean derivative of the objective: output^T v = Df(x)[v] for all v. No metric and no inner solve.
+    //! For a tangent v this is <grad f(x), v> in the metric() of the Riemannian gradient.
+    virtual void differential(const Vector<double>& x, Vector<double>& output) const = 0;
 
     // TODO: leave `x` argument in update() exclusively, to avoid mismatches
     //       check marker `needs_gradient
     virtual GradInfo gradient(const Vector<double>&, Vector<double>&) const = 0;  // Riemannian gradient - metric-dependent
-    // Riemannian gradient, given an inner tolerance at x; ignored by oracles without an inner solver
-    virtual GradInfo gradient(const Vector<double>&, Vector<double>&, double) const = 0;
 
     //! Metric of the Riemannian gradient
     [[nodiscard]] virtual const MetricBase& metric() const = 0;
@@ -64,7 +61,7 @@ public:
 // an OracleBase evaluating a functional of type Functional in the metric used for the coarse correction term.
 template <typename T, typename Functional>
 concept TiltOracle = std::derived_from<T, OracleBase>
-                  && std::constructible_from<T, Functional&, SolverOptions>;
+                  && std::constructible_from<T, Functional&>;
 
 
 /** @brief Oracle interface with the evaluation point fixed at construction (shared ownership). */
@@ -82,7 +79,8 @@ public:
 
     [[nodiscard]] virtual double value()    const = 0;
     [[nodiscard]] virtual double residual() const = 0;
-    [[nodiscard]] virtual double directional_derivative(const Vector<double> &z) const = 0;
+    //! Euclidean derivative at the evaluation point, see OracleBase::differential()
+    virtual void differential(Vector<double>& dst) const = 0;
 
     virtual GradInfo gradient(Vector<double>& dst) const = 0;
 

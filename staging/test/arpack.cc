@@ -136,7 +136,8 @@ void check_linear_minimizer(CheckReport& report, const Config& config)
         return ModelBuilder<GrossPitaevskiiSystem<dim>>(V, config.gpe, config.level);
     }, potential::get_potential<dim>(config.gpe.potential, config.gpe.potential_expr));
     auto& system = builder.get_system();
-    GrossPitaevskiiFunctional<GrossPitaevskiiSystem<dim>> objective(system, 0.0, config.solver);
+    GrossPitaevskiiFunctional<GrossPitaevskiiSystem<dim>> objective(
+        system, 0.0, config.solver, with_tol_inner(config.solver, config.gpe.tol_inner_A));
 
     // Minimize E on the unit mass sphere, starting from a constant
     Vector<double> x(system.n_dofs());
@@ -145,7 +146,7 @@ void check_linear_minimizer(CheckReport& report, const Config& config)
     ellipsoid::retract_by_norm(objective.get_M(), x);
 
     const UnitMassSphere<OperatorType> manifold(objective.get_M());
-    EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(objective, config.solver);
+    EnergyOracle<GrossPitaevskiiSystem<dim>> oracle(objective);
     GradientDescent solver(oracle, oracle.get_residual(), manifold, config.descent);
     ConvergenceTableObserver<CycleInfo> observer;
     solver.set_observer(observer);

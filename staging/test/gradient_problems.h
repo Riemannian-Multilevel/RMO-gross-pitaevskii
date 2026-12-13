@@ -16,7 +16,7 @@
  * - ConstrainedSphere: the operators of the functional and the constraints, shared by all problems;
  * - EnergyAdaptive, Mass, Frobenius: metric, tangent spaces and gradient of the energy, for one metric;
  * - MassModel, FrobeniusModel: coarse model with the correction term in the M- or F-inner product, and its
- *   gradient in each metric for which a kernel exists;
+ *   gradient in the three metrics (CoarseGradients); the kernels take the correction as \f$ G w \f$;
  * - FineProblem (energy) and CoarseProblem (coarse model) implement GradientProblem for one metric.
  */
 namespace rmo::gpe::test
@@ -31,7 +31,7 @@ class ConstrainedSphere
 {
 public:
     ConstrainedSphere(GrossPitaevskiiSystem<dim>& system, double beta, const SolverOptions& options)
-        : m_func(system, beta, options)
+        : m_func(system, beta, options, options)
         , m_constraints(system.get_constraints())
     {}
 
@@ -89,7 +89,7 @@ public:
 
     void gradient(const Vector<double>& x, Vector<double>& g) const
     {
-        kernels::grad_energy_adaptive(f.get_A_inv(), f.get_M(), x, g);
+        kernels::grad_energy_adaptive(f.get_A_inv(), f.get_A(), f.get_M(), x, g);
     }
 
 private:
@@ -159,85 +159,86 @@ private:
 
 
 /**
- * @brief Coarse model \f$ \Psi(x) = E(x) - \langle w, R_\phi^{-1}(x) \rangle_M \f$, with gradient kernels for the M- and
- * the energy-adaptive metric.
+ * @brief Riemannian gradients of a coarse model in the three metrics. Given \f$ G w \f$, they do not depend on the
+ * metric \f$ G \f$ of the model.
  */
 template <int dim>
-class MassModel
+class CoarseGradients
 {
 public:
-    explicit MassModel(const Functional<dim>& f) : f(f), m_metric(f.get_M(), MetricKind::MASS) {}
+    explicit CoarseGradients(const Functional<dim>& f) : f(f) {}
+
+    void gradient(const Mass<dim>&, const Vector<double>& x, const Vector<double>& phi, const Vector<double>& Gw,
+                  Vector<double>& g) const
+    {
+        kernels::coarse_grad_mass(f.get_M(), f.get_M_inv(), f.get_A(), x, phi, Gw, g);
+    }
+
+    void gradient(const Frobenius<dim>&, const Vector<double>& x, const Vector<double>& phi, const Vector<double>& Gw,
+                  Vector<double>& g) const
+    {
+        kernels::coarse_grad_frobenius(f.get_M(), f.get_A(), x, phi, Gw, g);
+    }
+
+    void gradient(const EnergyAdaptive<dim>&, const Vector<double>& x, const Vector<double>& phi,
+                  const Vector<double>& Gw, Vector<double>& g) const
+    {
+        kernels::coarse_grad_energy_adaptive(f.get_M(), f.get_A_inv(), f.get_A(), x, phi, Gw, g);
+    }
+
+protected:
+    const Functional<dim>& f;
+};
+
+
+/** @brief Coarse model \f$ \Psi(x) = E(x) - \langle w, R_\phi^{-1}(x) \rangle_M \f$. */
+template <int dim>
+class MassModel : public CoarseGradients<dim>
+{
+public:
+    explicit MassModel(const Functional<dim>& f) : CoarseGradients<dim>(f), m_metric(f.get_M(), MetricKind::MASS) {}
 
     //! Metric of the correction term.
     [[nodiscard]] const MetricBase& tilt_metric() const { return m_metric; }
 
-    [[nodiscard]] double value(const Vector<double>& x, const Vector<double>& phi, const Vector<double>& w) const
+    [[nodiscard]] double value(const Vector<double>& x, const Vector<double>& phi, const Vector<double>& Gw) const
     {
-        return kernels::coarse_mass_value(x, phi, w, f.get_M(), f.value(x));
+        return kernels::coarse_value(x, phi, Gw, this->f.get_M(), this->f.value(x));
     }
 
     //! Correction \f$ w \f$: @p w_ambient projected onto the tangent space at @p phi.
     void correction(const Vector<double>& phi, const Vector<double>& w_ambient, Vector<double>& w) const
     {
-        metric::mass::project_onto_tangent_space(phi, f.get_M(), w_ambient, w);
-    }
-
-    void gradient(const Mass<dim>&, const Vector<double>& x, const Vector<double>& phi, const Vector<double>& w,
-                  Vector<double>& g) const
-    {
-        kernels::coarse_mass_grad(f.get_M(), f.get_M_inv(), f.get_A(), x, phi, w, g);
-    }
-
-    void gradient(const EnergyAdaptive<dim>&, const Vector<double>& x, const Vector<double>& phi,
-                  const Vector<double>& w, Vector<double>& g) const
-    {
-        kernels::coarse_mass_grad_energy_adaptive(f.get_M(), f.get_A_inv(), x, phi, w, g);
+        metric::mass::project_onto_tangent_space(phi, this->f.get_M(), w_ambient, w);
     }
 
 private:
-    const Functional<dim>& f;
     const OperatorMetric<OperatorType> m_metric;
 };
 
 
-/**
- * @brief Coarse model \f$ \Psi(x) = E(x) - w^\top R_\phi^{-1}(x) \f$, with gradient kernels for the F- and the
- * energy-adaptive metric.
- */
+/** @brief Coarse model \f$ \Psi(x) = E(x) - w^\top R_\phi^{-1}(x) \f$. */
 template <int dim>
-class FrobeniusModel
+class FrobeniusModel : public CoarseGradients<dim>
 {
 public:
-    explicit FrobeniusModel(const Functional<dim>& f) : f(f) {}
+    explicit FrobeniusModel(const Functional<dim>& f) : CoarseGradients<dim>(f) {}
 
     //! Metric of the correction term.
     [[nodiscard]] const MetricBase& tilt_metric() const { return m_metric; }
 
-    [[nodiscard]] double value(const Vector<double>& x, const Vector<double>& phi, const Vector<double>& w) const
+    [[nodiscard]] double value(const Vector<double>& x, const Vector<double>& phi, const Vector<double>& Gw) const
     {
-        return kernels::coarse_frobenius_value(x, phi, w, f.get_M(), f.value(x));
+        return kernels::coarse_value(x, phi, Gw, this->f.get_M(), this->f.value(x));
     }
 
     //! Correction \f$ w \f$: @p w_ambient projected onto the tangent space at @p phi.
     void correction(const Vector<double>& phi, const Vector<double>& w_ambient, Vector<double>& w) const
     {
-        metric::frobenius::project_onto_tangent_space(phi, f.get_M(), w_ambient, w);
-    }
-
-    void gradient(const Frobenius<dim>&, const Vector<double>& x, const Vector<double>& phi, const Vector<double>& w,
-                  Vector<double>& g) const
-    {
-        kernels::coarse_frobenius_grad(f.get_M(), f.get_A(), x, phi, w, g);
-    }
-
-    void gradient(const EnergyAdaptive<dim>&, const Vector<double>& x, const Vector<double>& phi,
-                  const Vector<double>& w, Vector<double>& g) const
-    {
-        kernels::coarse_frobenius_grad_energy_adaptive(f.get_M(), f.get_A_inv(), f.get_A(), x, phi, w, g);
+        metric::frobenius::project_onto_tangent_space(phi, this->f.get_M(), w_ambient, w);
     }
 
 private:
-    const Functional<dim>& f;
     const EuclideanMetric m_metric;
 };
 
@@ -260,6 +261,10 @@ public:
 
     //! Eigenvalue residual at @p x: \f$ r^\top v = \mathrm{D}f(x)[v] \f$ for tangent vectors \f$ v \f$ at @p x.
     [[nodiscard]] virtual Vector<double> residual(const Vector<double>& x) const = 0;
+
+    //! Euclidean derivative at @p x: \f$ d^\top v = \mathrm{D}f(x)[v] \f$ for all \f$ v \f$, as
+    //! OracleBase::differential().
+    [[nodiscard]] virtual Vector<double> differential(const Vector<double>& x) const = 0;
 
     //! Metric of gradient(): \f$ \langle \grad f(x), v \rangle_x = \mathrm{D}f(x)[v] \f$.
     [[nodiscard]] virtual const MetricBase& metric() const = 0;
@@ -316,6 +321,13 @@ public:
         const auto& f = this->sphere.functional();
         return kernels::eigen_residual(f.get_A(), f.get_M(), x);
     }
+
+    [[nodiscard]] Vector<double> differential(const Vector<double>& x) const override
+    {
+        Vector<double> d(x.size());
+        this->sphere.functional().gradient(x, d);
+        return d;
+    }
 };
 
 
@@ -324,7 +336,7 @@ public:
  * mesh and grid transfers are not needed to check the gradient.
  *
  * Each trial draws a random base point \f$ \phi \f$, and projects a fixed vector onto the tangent space at
- * \f$ \phi \f$ for the correction \f$ w \f$.
+ * \f$ \phi \f$ for the correction \f$ w \f$; the kernels get \f$ G w \f$ for the metric \f$ G \f$ of the model.
  */
 template <int dim, template <int> class Model, template <int> class Metric>
 class CoarseProblem final : public MetricProblem<dim, Metric>
@@ -335,14 +347,26 @@ public:
         , model(sphere.functional())
         , w_ambient(w)
         , phi(w.size())
-        , w(w.size())
+        , Gw(w.size())
     {}
 
     void sample_parameters(DistributionBase<double>& dist) override
     {
         ellipsoid::random_point(phi, this->sphere.functional().get_M(), dist);
         this->sphere.make_admissible(phi);
+
+        Vector<double> w(phi.size());
         model.correction(phi, w_ambient, w);
+        model.tilt_metric().apply(Gw, w);
+    }
+
+    //! Adds \f$ c M \phi \f$ to \f$ G w \f$. The model must not change: \f$ R_\phi^{-1} \f$ maps into the tangent
+    //! space at \f$ \phi \f$, on which \f$ (M \phi)^\top v = 0 \f$.
+    void shift_correction(const double c)
+    {
+        Vector<double> M_phi(phi.size());
+        this->sphere.functional().get_M().vmult(M_phi, phi);
+        Gw.add(c, M_phi);
     }
 
     //! \f$ R_\phi(v) \f$ for a random unit tangent vector \f$ v \f$ at \f$ \phi \f$, so that the point is near \f$ \phi \f$.
@@ -354,23 +378,31 @@ public:
         this->sphere.retract(phi, v, x);
     }
 
-    [[nodiscard]] double value(const Vector<double>& x) const override { return model.value(x, phi, w); }
+    [[nodiscard]] double value(const Vector<double>& x) const override { return model.value(x, phi, Gw); }
 
     void gradient(const Vector<double>& x, Vector<double>& g) const override
     {
-        model.gradient(this->metric_kernels, x, phi, w, g);
+        model.gradient(this->metric_kernels, x, phi, Gw, g);
     }
 
     [[nodiscard]] Vector<double> residual(const Vector<double>& x) const override
     {
         const auto& f = this->sphere.functional();
-        return kernels::coarse_eigen_residual(f.get_A(), f.get_M(), model.tilt_metric(), phi, w, x);
+        return kernels::coarse_eigen_residual(f.get_A(), f.get_M(), x, phi, Gw);
+    }
+
+    [[nodiscard]] Vector<double> differential(const Vector<double>& x) const override
+    {
+        const auto& f = this->sphere.functional();
+        Vector<double> d(x.size());
+        kernels::coarse_differential(f.get_M(), f.get_A(), x, phi, Gw, d);
+        return d;
     }
 
 private:
     const Model<dim> model;
     const Vector<double> w_ambient;
-    Vector<double> phi, w;
+    Vector<double> phi, Gw;
 };
 
 } // namespace rmo::gpe::test

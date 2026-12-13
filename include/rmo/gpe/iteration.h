@@ -16,7 +16,7 @@ namespace rmo::gpe {
 
 /**
  * @brief Shared part of the iterations of a @p System: updates the functional at the point, and evaluates value,
- * residual and directional derivative there.
+ * residual and Euclidean derivative there.
  */
 template <typename System>
 class GrossPitaevskiiIteration : public IterationBase
@@ -42,29 +42,16 @@ public:
         return m_func.value(*(this->x_ptr));
     }
 
-    [[nodiscard]] double directional_derivative(const Vector<double> &z) const override
+    //! \f$ A(x) x \f$
+    void differential(Vector<double>& dst) const override
     {
-        return m_func.directional_derivative(*(this->x_ptr), z);
+        m_func.gradient(*(this->x_ptr), dst);
     }
 
     [[nodiscard]] double residual() const override
     {
         return m_res.residual(*(this->x_ptr));
     }
-
-    GradInfo gradient(Vector<double>& dst) const override
-    {
-        const double x_residual = residual();
-        Assert(x_residual >= 0, dealii::ExcInternalError("residual must be positive"));
-
-        auto info = gradient(dst, x_residual);
-        info.residual = x_residual;
-
-        return info;
-    }
-
-    virtual GradInfo gradient(Vector<double>& dst, double) const = 0;  // variable metric defined in child classes
-
 
 protected:
     Functional &m_func;
@@ -81,35 +68,29 @@ public:
     using Base       = GrossPitaevskiiIteration<System>;
     using Functional = typename Base::Functional;
     using InverseM   = typename Base::InverseM;
-    using Base::gradient;  // keep gradient(dst), which computes the residual
 
     MassIteration(Functional &func,
-                  std::shared_ptr<const Vector<double>> x_ptr,
-                  SolverOptions options)
-        : Base(func, x_ptr), m_options(options)
+                  std::shared_ptr<const Vector<double>> x_ptr)
+        : Base(func, x_ptr)
     {}
 
-    GradInfo gradient(Vector<double>& output, double residual) const override
+    GradInfo gradient(Vector<double>& output) const override
     {
         dealii::Timer timer;
         GradInfo info{};
         InverseM& M_inv = this->m_func.get_M_inv();
 
 
+        const unsigned long steps = M_inv.n_steps();
         timer.start();
-        kernels::grad_mass(with_tol(M_inv, AbsTol{residual * m_options.tol_inner_res}),
-            this->m_func.get_A(), this->m_func.get_M(), *(this->x_ptr), output);
+        kernels::grad_mass(M_inv, this->m_func.get_A(), this->m_func.get_M(), *(this->x_ptr), output);
 
-        info.num_iter     = M_inv.control().last_step();
-        info.tolerance    = M_inv.control().tolerance();
+        info.num_iter     = M_inv.n_steps() - steps;
         info.elapsed_time = timer.cpu_time();
 
         timer.stop();
         return info;
     }
-
-private:
-    SolverOptions m_options;
 };
 
 
@@ -121,36 +102,30 @@ public:
     using Base       = GrossPitaevskiiIteration<System>;
     using Functional = typename Base::Functional;
     using InverseA   = typename Base::InverseA;
-    using Base::gradient;  // keep gradient(dst), which computes the residual
 
     EnergyIteration(Functional &func,
-                    std::shared_ptr<const Vector<double>> x_ptr,
-                    SolverOptions options)
-        : Base(func, x_ptr), m_options(options)
+                    std::shared_ptr<const Vector<double>> x_ptr)
+        : Base(func, x_ptr)
     {}
 
 
-    GradInfo gradient(Vector<double>& output, double residual) const override
+    GradInfo gradient(Vector<double>& output) const override
     {
         dealii::Timer timer;
         GradInfo info{};
         InverseA& A_inv = this->m_func.get_A_inv();
 
 
+        const unsigned long steps = A_inv.n_steps();
         timer.start();
-        kernels::grad_energy_adaptive(with_tol(A_inv, AbsTol{residual * m_options.tol_inner_res}),
-            this->m_func.get_M(), *(this->x_ptr), output);
+        kernels::grad_energy_adaptive(A_inv, this->m_func.get_A(), this->m_func.get_M(), *(this->x_ptr), output);
 
-        info.num_iter     = A_inv.control().last_step();
-        info.tolerance    = A_inv.control().tolerance();
+        info.num_iter     = A_inv.n_steps() - steps;
         info.elapsed_time = timer.cpu_time();
 
         timer.stop();
         return info;
     }
-
-private:
-    SolverOptions m_options;
 };
 
 
@@ -163,18 +138,12 @@ public:
     using Functional = typename Base::Functional;
 
     FrobeniusIteration(Functional &func,
-                       std::shared_ptr<const Vector<double>> x_ptr,
-                       SolverOptions = {})
+                       std::shared_ptr<const Vector<double>> x_ptr)
         : Base(func, x_ptr)
     {}
 
-    // override from base, no matrix inversions (tolerance) needed
+    // no matrix inversions (tolerance) needed
     GradInfo gradient(Vector<double>& output) const final
-    {
-        return gradient(output, -1.0);
-    }
-
-    GradInfo gradient(Vector<double>& output, double) const override
     {
         dealii::Timer timer;
         GradInfo info{};

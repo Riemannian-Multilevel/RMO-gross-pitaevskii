@@ -172,8 +172,7 @@ class GradientDescent : public SolverBase
 {
 public:
     // O_fine: oracle used for computing gradient descent steps on the fine level
-    // R_fine: residual of the fine problem (stopping criterion; its value is passed to O_fine.gradient()),
-    //         e.g. the residual owned by the oracle
+    // R_fine: residual of the fine problem (stopping criterion), e.g. the residual owned by the oracle
     GradientDescent(OracleBase& O_fine, const ResidualBase& R_fine, const ManifoldBase& manifold,
                     DescentOptions options_gd)
         : O_fine(O_fine)
@@ -207,7 +206,7 @@ public:
         info.coarse = CoarseStep::NONE;
         info.iter   = 0;
 
-        // Residual at x, passed to the next gradient (inner tolerance)
+        // Residual at x
         double residual = cycle_eval(O_fine, R_fine, x, m_observer, info).first;
         x_hist.clear();
         if (m_keep_history) {
@@ -224,9 +223,7 @@ public:
 #ifdef CPU_TIME
             std::cerr << "[" << timer.cpu_time() << "] fine: A-gradient\n";
 #endif
-            AssertResidualAt(R_fine, x, residual);
-
-            auto info_grad = O_fine.gradient(x, x_grad, residual);
+            auto info_grad = O_fine.gradient(x, x_grad);
             dk  = x_grad;
             dk *= -1.0;
 

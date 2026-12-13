@@ -14,51 +14,41 @@
 
 /**
  * @file
- * @brief Coarse oracles of the coarse models \f$ \Psi(\zeta) = E_c(\zeta) - \langle w, R_y^{-1}(\zeta) \rangle \f$
+ * @brief Coarse oracles of the coarse models \f$ \Psi(\zeta) = E_c(\zeta) - \langle w, R_y^{-1}(\zeta) \rangle_G \f$
  * (see kernels.h), built on a CoarseOracleBase.
  *
- * The CoarseOracleBase computes the correction \f$ w = \grad E_c(y) - \mathcal{R} \grad E_f(x) \f$ from its coarse
- * and fine tilt oracles; their metric (M or F) defines the inner product of the model. The fine tilt oracle is a
- * level oracle, or a coarse oracle in a recursive cycle. The metric of the Riemannian gradient of \f$ \Psi \f$
- * may differ from that of the model:
- * - MassCoarseOracle: M-metric model, gradient in the M-metric;
- * - MassCoarseOracleEnergyAdaptive: M-metric model, gradient in the energy-adaptive metric;
- * - FrobeniusCoarseOracle: F-metric model, gradient in the F-metric;
- * - FrobeniusCoarseOracleEnergyAdaptive: F-metric model, gradient in the energy-adaptive metric.
+ * The CoarseOracleBase defines the correction \f$ w = \grad E_c(y) - \mathcal{R} \grad E_f(x) \f$ through its coarse
+ * and fine tilt oracles, whose metric \f$ G \f$ (M or F) is the inner product of the model. It does not compute
+ * \f$ w \f$: it stores a vector `Gw` with \f$ \mathrm{Gw}^\top v = \langle w, v \rangle_G \f$ for \f$ v \f$ in the
+ * tangent space at \f$ y \f$, i.e. \f$ G w \f$ up to a multiple of \f$ M y \f$ (see ropt/oracle_coarse.h). The fine
+ * tilt oracle is a level oracle, or a coarse oracle in a recursive cycle.
+ *
+ * Given `Gw`, value, derivative and gradients of the model do not depend on \f$ G \f$. The coarse oracles are named,
+ * like the level oracles of oracle.h, by the metric of their Riemannian gradient:
+ * - CoarseMassOracle: gradient in the M-metric;
+ * - CoarseFrobeniusOracle: gradient in the F-metric;
+ * - CoarseEnergyOracle: gradient in the energy-adaptive metric.
+ * In a cycle, the coarse oracle that builds the model of the next coarser level (the tilt oracle) has the metric of
+ * the model: CoarseMassOracle for the M-metric model, CoarseFrobeniusOracle for the F-metric model.
  */
 namespace rmo::gpe
 {
 
-
-// =========================================================================
-// Mass Coarse Family
-// =========================================================================
-/** @brief M-metric coarse model, Riemannian gradient in the M-metric. */
+/** @brief Shared part of the coarse oracles: value and Euclidean derivative of the coarse model of @p model. */
 template <typename System>
-class MassCoarseOracle : public OracleBase
+class GrossPitaevskiiCoarseOracle : public OracleBase
 {
 public:
     using GPOracle = GrossPitaevskiiOracle<System>;
     using Operator = typename GPOracle::Operator;
-    using InverseM = typename GPOracle::InverseM;
 
-    const char* id() const override { return "MC"; }
-    static constexpr auto model_t = MetricKind::MASS; // coarse model evaluated in M-metric
-    static constexpr auto metric_t = MetricKind::MASS; // gradient evaluated in M-metric
-
-    MassCoarseOracle(CoarseOracleBase& model, SolverOptions options)
+    explicit GrossPitaevskiiCoarseOracle(CoarseOracleBase& model)
         : m_model(model)
-          , options(options)
           // Assume CoarseOracleBase<> was constructed from GrossPitaevskiiOracle<>
           , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
           , M_coarse(gp_coarse.get_M())
           , A_coarse(gp_coarse.get_A())
-          , m_coarse_res(model, gp_coarse.get_functional())
-          , M_inv_coarse(gp_coarse.get_M_inv())
-          , m_metric(M_coarse, metric_t)
-    {
-        AssertThrow(model.coarse().metric().kind() == model_t, dealii::ExcInternalError("mass metric expected"));
-    }
+    {}
 
     // Update for _evaluation_ of the coarse model
     // Distinguish from Base::update_model(x), which updates the coarse parameters w_k
@@ -71,49 +61,14 @@ public:
     {
         const auto& coarse_step = m_model.get_state();
 
-        return kernels::coarse_mass_value(x, coarse_step.y, coarse_step.w, M_coarse, gp_coarse.value(x));
+        return kernels::coarse_value(x, coarse_step.y, coarse_step.Gw, M_coarse, gp_coarse.value(x));
     }
 
-    [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
+    void differential(const Vector<double>& x, Vector<double>& output) const override
     {
         const auto& coarse_step = m_model.get_state();
 
-        return kernels::coarse_mass_dir_deriv(x, coarse_step.y, coarse_step.w, z, M_coarse, A_coarse);
-    }
-
-
-    // Wrapper method for providing residual*TOL to matrix solver
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
-    {
-        dealii::Timer timer;
-        GradInfo info{};
-
-
-        timer.start();
-        const auto& coarse_step = this->m_model.get_state();
-
-        kernels::coarse_mass_grad(M_coarse, with_tol(M_inv_coarse, AbsTol{residual * options.tol_inner_res}),
-            A_coarse, x, coarse_step.y, coarse_step.w, output);
-        timer.stop();
-
-        info.num_iter = M_inv_coarse.control().last_step();
-        info.tolerance = M_inv_coarse.control().tolerance();
-        info.elapsed_time = timer.cpu_time();
-
-        return info;
-    }
-
-    // TODO: use options.tol_inner_res by default with opt-in residual?
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
-    {
-        // TODO: include residual in CPU time evaluation
-        const double coarse_residual = m_coarse_res.residual(x);
-        Assert(coarse_residual >= 0, dealii::ExcInternalError("residual must be positive"));
-
-        auto info = gradient(x, output, coarse_residual);
-        info.residual = coarse_residual;
-
-        return info;
+        kernels::coarse_differential(M_coarse, A_coarse, x, coarse_step.y, coarse_step.Gw, output);
     }
 
     [[nodiscard]] unsigned n_dofs() const override
@@ -124,190 +79,80 @@ public:
     const Operator& get_M() const { return M_coarse; }
     const Operator& get_A() const { return A_coarse; }
 
-    [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
-
-    const GrossPitaevskiiCoarseResidual<System>& get_residual() const { return m_coarse_res; }
-
-private:
+protected:
     // TODO: the coarse model is const, but we require a non-const reference for updating the state of the coarse oracle
-    // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
+    // Note: if Base::update_model(x) is called, this will be reflected in the coarse oracles
     // TODO: wrap Base::update_model to simplify the calling interface?
     CoarseOracleBase& m_model;
-    SolverOptions options;
 
     // TODO: dynamic_cast to const? (M, A const methods)
     GPOracle& gp_coarse;
     const Operator &M_coarse, &A_coarse;
-    GrossPitaevskiiCoarseResidual<System> m_coarse_res;
+};
+
+
+/** @brief Coarse model, Riemannian gradient in the M-metric: one solve with \f$ M \f$. */
+template <typename System>
+class CoarseMassOracle : public GrossPitaevskiiCoarseOracle<System>
+{
+public:
+    using Base     = GrossPitaevskiiCoarseOracle<System>;
+    using Operator = typename Base::Operator;
+    using InverseM = typename Base::GPOracle::InverseM;
+
+    const char* id() const override { return "CM"; }
+    static constexpr auto metric_t = MetricKind::MASS;
+
+    explicit CoarseMassOracle(CoarseOracleBase& model)
+        : Base(model)
+          , M_inv_coarse(this->gp_coarse.get_M_inv())
+          , m_metric(this->M_coarse, metric_t)
+    {}
+
+    /** @brief See kernels::coarse_grad_mass(). */
+    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
+    {
+        dealii::Timer timer;
+        GradInfo info{};
+
+        const unsigned long steps = M_inv_coarse.n_steps();
+        timer.start();
+        const auto& coarse_step = this->m_model.get_state();
+
+        kernels::coarse_grad_mass(this->M_coarse, M_inv_coarse, this->A_coarse, x, coarse_step.y, coarse_step.Gw,
+                                  output);
+        timer.stop();
+
+        info.num_iter = M_inv_coarse.n_steps() - steps;
+        info.elapsed_time = timer.cpu_time();
+
+        return info;
+    }
+
+    [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
+
+private:
     InverseM& M_inv_coarse;
 
     OperatorMetric<Operator> m_metric;
 };
 
 
-/** @brief M-metric coarse model, Riemannian gradient in the energy-adaptive metric. */
+/** @brief Coarse model, Riemannian gradient in the F-metric: no inner solve. */
 template <typename System>
-class MassCoarseOracleEnergyAdaptive : public OracleBase
+class CoarseFrobeniusOracle : public GrossPitaevskiiCoarseOracle<System>
 {
 public:
-    using GPOracle = GrossPitaevskiiOracle<System>;
-    using Operator = typename GPOracle::Operator;
-    using InverseA = typename GPOracle::InverseA;
+    using Base = GrossPitaevskiiCoarseOracle<System>;
 
-    const char* id() const override { return "MCA"; }
-    static constexpr auto model_t = MetricKind::MASS; // coarse model evaluated in M-metric
-    static constexpr auto metric_t = MetricKind::ENERGY_ADAPTIVE; // gradient evaluated in A-metric
+    const char* id() const override { return "CF"; }
+    static constexpr auto metric_t = MetricKind::FROBENIUS;
 
-    MassCoarseOracleEnergyAdaptive(CoarseOracleBase& model, SolverOptions options)
-        : m_model(model)
-          , options(options)
-          // Assume CoarseOracleBase<> was constructed from GrossPitaevskiiOracle<>
-          , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
-          , M_coarse(gp_coarse.get_M())
-          , A_coarse(gp_coarse.get_A())
-          , m_coarse_res(model, gp_coarse.get_functional())
-          , A_inv_coarse(gp_coarse.get_A_inv())
-          , m_metric(A_coarse, metric_t)
-    {
-        AssertThrow(model.coarse().metric().kind() == model_t, dealii::ExcInternalError("mass metric expected"));
-    }
+    explicit CoarseFrobeniusOracle(CoarseOracleBase& model)
+        : Base(model)
+    {}
 
-    void update(const Vector<double>& x) override
-    {
-        gp_coarse.update(x);
-    }
-
-    [[nodiscard]] double value(const Vector<double>& x) const override
-    {
-        const auto& coarse_step = m_model.get_state();
-
-        return kernels::coarse_mass_value(x, coarse_step.y, coarse_step.w, M_coarse, gp_coarse.value(x));
-    }
-
-    [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
-    {
-        const auto& coarse_step = m_model.get_state();
-
-        return kernels::coarse_mass_dir_deriv(x, coarse_step.y, coarse_step.w, z, M_coarse, A_coarse);
-    }
-
-
-    // Wrapper method for providing residual*TOL to matrix solver
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
-    {
-        dealii::Timer timer;
-        GradInfo info{};
-
-
-        timer.start();
-        const auto& coarse_step = this->m_model.get_state();
-
-        kernels::coarse_mass_grad_energy_adaptive(M_coarse, with_tol(A_inv_coarse, AbsTol{residual * options.tol_inner_res}),
-            x, coarse_step.y, coarse_step.w, output);
-        timer.stop();
-
-        info.num_iter = A_inv_coarse.control().last_step();
-        info.tolerance = A_inv_coarse.control().tolerance();
-        info.elapsed_time = timer.cpu_time();
-
-        return info;
-    }
-
-    // TODO: use options.tol_inner_res by default with opt-in residual?
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
-    {
-        // TODO: include residual in CPU time evaluation
-        const double coarse_residual = m_coarse_res.residual(x);
-        Assert(coarse_residual >= 0, dealii::ExcInternalError("residual must be positive"));
-
-        auto info = gradient(x, output, coarse_residual);
-        info.residual = coarse_residual;
-
-        return info;
-    }
-
-    [[nodiscard]] unsigned n_dofs() const override
-    {
-        return gp_coarse.n_dofs();
-    }
-
-    const Operator& get_M() const { return M_coarse; }
-    const Operator& get_A() const { return A_coarse; }
-
-    [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
-
-    const GrossPitaevskiiCoarseResidual<System>& get_residual() const { return m_coarse_res; }
-
-private:
-    // TODO: the coarse model is const, but we require a non-const reference for updating the state of the coarse oracle
-    // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
-    // TODO: wrap Base::update_model to simplify the calling interface?
-    CoarseOracleBase& m_model;
-    SolverOptions options;
-
-    GPOracle& gp_coarse;
-    const Operator &M_coarse, &A_coarse;
-    GrossPitaevskiiCoarseResidual<System> m_coarse_res;
-    InverseA& A_inv_coarse;
-
-    OperatorMetric<Operator> m_metric;
-};
-
-
-// =========================================================================
-// Frobenius Coarse Family
-// =========================================================================
-
-/** @brief F-metric coarse model, Riemannian gradient in the F-metric. */
-template <typename System>
-class FrobeniusCoarseOracle : public OracleBase
-{
-public:
-    using GPOracle = GrossPitaevskiiOracle<System>;
-    using Operator = typename GPOracle::Operator;
-
-    const char* id() const override { return "FC"; }
-    static constexpr auto model_t = MetricKind::FROBENIUS; // coarse model evaluated in F-metric
-    static constexpr auto metric_t = MetricKind::FROBENIUS; // gradient evaluated in F-metric
-
-    FrobeniusCoarseOracle(CoarseOracleBase& model, SolverOptions)
-        : m_model(model)
-          // Assume CoarseOracleBase<> was constructed from GrossPitaevskiiOracle<>
-          , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
-          , M_coarse(gp_coarse.get_M())
-          , A_coarse(gp_coarse.get_A())
-          , m_coarse_res(model, gp_coarse.get_functional())
-    {
-        AssertThrow(model.coarse().metric().kind() == model_t, dealii::ExcInternalError("Frobenius metric expected"));
-    }
-
-    void update(const Vector<double>& x) override
-    {
-        gp_coarse.update(x);
-    }
-
-    [[nodiscard]] double value(const Vector<double>& x) const override
-    {
-        const auto& coarse_step = m_model.get_state();
-
-        return kernels::coarse_frobenius_value(x, coarse_step.y, coarse_step.w, M_coarse, gp_coarse.value(x));
-    }
-
-    [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
-    {
-        const auto& coarse_step = m_model.get_state();
-
-        return kernels::coarse_frobenius_dir_deriv(x, coarse_step.y, coarse_step.w, z, this->M_coarse, this->A_coarse);
-    }
-
-
-    // Wrapper method for providing residual*TOL to matrix solver
-    // Frobenius: no-op since no matrix inversion is involved
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
-    {
-        return gradient(x, output); // No matrix inversion
-    }
-
+    /** @brief See kernels::coarse_grad_frobenius(). */
     GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
     {
         dealii::Timer timer;
@@ -316,143 +161,61 @@ public:
         timer.start();
         const auto& coarse_step = this->m_model.get_state();
 
-        kernels::coarse_frobenius_grad(this->M_coarse, this->A_coarse, x, coarse_step.y, coarse_step.w, output);
+        kernels::coarse_grad_frobenius(this->M_coarse, this->A_coarse, x, coarse_step.y, coarse_step.Gw, output);
         timer.stop();
         info.elapsed_time = timer.cpu_time();
 
         return info;
     }
 
-    [[nodiscard]] unsigned n_dofs() const override
-    {
-        return m_model.coarse().n_dofs();
-    }
-
-    const Operator& get_M() const { return M_coarse; }
-    const Operator& get_A() const { return A_coarse; }
-
     [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
 
-    const GrossPitaevskiiCoarseResidual<System>& get_residual() const { return m_coarse_res; }
-
 private:
-    // TODO: the coarse model is const, but we require a non-const reference for updating the state of the coarse oracle
-    // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
-    // TODO: wrap Base::update_model to simplify the calling interface?
-    CoarseOracleBase& m_model;
-
-    GPOracle& gp_coarse;
-    const Operator &M_coarse, &A_coarse;
-    GrossPitaevskiiCoarseResidual<System> m_coarse_res;  // no inner solver
-
     EuclideanMetric m_metric;
 };
 
 
-/** @brief F-metric coarse model, Riemannian gradient in the energy-adaptive metric. */
+/** @brief Coarse model, Riemannian gradient in the energy-adaptive metric: two solves with \f$ A(\zeta) \f$. */
 template <typename System>
-class FrobeniusCoarseOracleEnergyAdaptive : public OracleBase
+class CoarseEnergyOracle : public GrossPitaevskiiCoarseOracle<System>
 {
 public:
-    using GPOracle = GrossPitaevskiiOracle<System>;
-    using Operator = typename GPOracle::Operator;
-    using InverseA = typename GPOracle::InverseA;
+    using Base     = GrossPitaevskiiCoarseOracle<System>;
+    using Operator = typename Base::Operator;
+    using InverseA = typename Base::GPOracle::InverseA;
 
-    const char* id() const override { return "FCA"; }
-    static constexpr auto model_t = MetricKind::FROBENIUS; // coarse model evaluated in F-metric
-    static constexpr auto metric_t = MetricKind::ENERGY_ADAPTIVE; // gradient evaluated in A-metric
+    const char* id() const override { return "CA"; }
+    static constexpr auto metric_t = MetricKind::ENERGY_ADAPTIVE;
 
-    FrobeniusCoarseOracleEnergyAdaptive(CoarseOracleBase& model, SolverOptions options)
-        : m_model(model)
-          , options(options)
-          // Assume CoarseOracleBase<> was constructed from GrossPitaevskiiOracle<>
-          , gp_coarse(dynamic_cast<GPOracle&>(model.coarse()))
-          , M_coarse(gp_coarse.get_M())
-          , A_coarse(gp_coarse.get_A())
-          , m_coarse_res(model, gp_coarse.get_functional())
-          , A_inv_coarse(gp_coarse.get_A_inv())
-          , m_metric(A_coarse, metric_t)
-    {
-        AssertThrow(model.coarse().metric().kind() == model_t, dealii::ExcInternalError("Frobenius metric expected"));
-    }
+    explicit CoarseEnergyOracle(CoarseOracleBase& model)
+        : Base(model)
+          , A_inv_coarse(this->gp_coarse.get_A_inv())
+          , m_metric(this->A_coarse, metric_t)
+    {}
 
-    void update(const Vector<double>& x) override
-    {
-        gp_coarse.update(x);
-    }
-
-    [[nodiscard]] double value(const Vector<double>& x) const override
-    {
-        const auto& coarse_step = m_model.get_state();
-
-        return kernels::coarse_frobenius_value(x, coarse_step.y, coarse_step.w, M_coarse, gp_coarse.value(x));
-    }
-
-    [[nodiscard]] double directional_derivative(const Vector<double>& x, const Vector<double>& z) const override
-    {
-        const auto& coarse_step = m_model.get_state();
-
-        return kernels::coarse_frobenius_dir_deriv(x, coarse_step.y, coarse_step.w, z, M_coarse, A_coarse);
-    }
-
-
-    // Wrapper method for providing residual*TOL to matrix solver
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output, const double residual) const override
+    /** @brief See kernels::coarse_grad_energy_adaptive(). */
+    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
     {
         dealii::Timer timer;
         GradInfo info{};
 
-
+        const unsigned long steps = A_inv_coarse.n_steps();
         timer.start();
         const auto& coarse_step = this->m_model.get_state();
 
-        kernels::coarse_frobenius_grad_energy_adaptive(this->M_coarse,
-            with_tol(A_inv_coarse, AbsTol{residual * options.tol_inner_res}), this->A_coarse,
-            x, coarse_step.y, coarse_step.w, output);
+        kernels::coarse_grad_energy_adaptive(this->M_coarse, A_inv_coarse, this->A_coarse, x, coarse_step.y,
+                                             coarse_step.Gw, output);
         timer.stop();
 
-        info.num_iter = A_inv_coarse.control().last_step();
-        info.tolerance = A_inv_coarse.control().tolerance();
+        info.num_iter = A_inv_coarse.n_steps() - steps;
         info.elapsed_time = timer.cpu_time();
 
         return info;
     }
 
-    // TODO: use options.tol_inner_res by default with opt-in residual?
-    GradInfo gradient(const Vector<double>& x, Vector<double>& output) const override
-    {
-        // TODO: include residual in CPU time evaluation
-        const double coarse_residual = m_coarse_res.residual(x);
-        Assert(coarse_residual >= 0, dealii::ExcInternalError("residual must be positive"));
-
-        auto info = gradient(x, output, coarse_residual);
-        info.residual = coarse_residual;
-
-        return info;
-    }
-
-    [[nodiscard]] unsigned n_dofs() const override
-    {
-        return m_model.coarse().n_dofs();
-    }
-
-    const Operator& get_M() const { return M_coarse; }
-    const Operator& get_A() const { return A_coarse; }
-
     [[nodiscard]] const MetricBase& metric() const override { return m_metric; }
 
-    const GrossPitaevskiiCoarseResidual<System>& get_residual() const { return m_coarse_res; }
-
 private:
-    // TODO: the coarse model is const, but we require a non-const reference for updating the state of the coarse oracle
-    // Note: if Base::update_model(x) is called, this will be reflected in MassCoarseOracle
-    // TODO: wrap Base::update_model to simplify the calling interface?
-    CoarseOracleBase& m_model;
-    SolverOptions options;
-
-    GPOracle& gp_coarse;
-    const Operator &M_coarse, &A_coarse;
-    GrossPitaevskiiCoarseResidual<System> m_coarse_res;
     InverseA& A_inv_coarse;
 
     OperatorMetric<Operator> m_metric;

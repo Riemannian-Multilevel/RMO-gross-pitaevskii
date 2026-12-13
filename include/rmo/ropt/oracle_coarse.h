@@ -24,26 +24,32 @@ struct CoarseState
 {
     Vector<double> x;             // fine point
     Vector<double> y;             // restricted point (base point for coarse model)
-    Vector<double> y_grad;        // gradient of restricted point
     Vector<double> x_grad;        // fine gradient
     Vector<double> x_grad_restr;  // restricted gradient
-    Vector<double> w;             // correction vector
+    Vector<double> Gw;            // correction: Gw^T v = <w, v>_G for v in the tangent space at y (G symmetric)
 
     CoarseState(unsigned n_fine, unsigned n_coarse)
         : x(n_fine)
         , y(n_coarse)
-        , y_grad(n_coarse)
         , x_grad(n_fine)
         , x_grad_restr(n_coarse)
-        , w(n_coarse)
+        , Gw(n_coarse)
     {}
 };
 
 
 /**
  * @brief Problem-independent part of the coarse model: from a fine and a coarse tilt oracle (with the same
- * metric) and the transfers, update_model() computes the restricted point \f$ y = r(x) \f$ and the correction
- * \f$ w = \grad f_H(y) - \mathcal{R} \grad f_h(x) \f$ used by the coarse oracles.
+ * metric \f$ G \f$) and the transfers, update_model() computes the restricted point \f$ y = r(x) \f$ and the
+ * correction \f$ w = \grad f_H(y) - \mathcal{R} \grad f_h(x) \f$ of the coarse oracles. The coarse models depend
+ * on \f$ w \f$ only through \f$ \langle w, v \rangle_G \f$ for \f$ v \f$ in the tangent space at \f$ y \f$, so
+ * the state stores a vector CoarseState::Gw with \f$ \mathrm{Gw}^\top v = (G w)^\top v \f$ for tangent \f$ v \f$.
+ *
+ * \f$ G \grad f_H(y) \f$ is not computed: by the definition of the Riemannian gradient,
+ * \f$ \langle \grad f_H(y), v \rangle_G = \mathrm{D}f_H(y)[v] \f$ for tangent \f$ v \f$, so the Euclidean derivative
+ * (OracleBase::differential()) takes its place in CoarseState::Gw. A solve for \f$ \grad f_H(y) \f$ would need
+ * an error that vanishes with \f$ \mathcal{R} \grad f_h(x) \f$, while its right-hand side, the coarse residual
+ * at \f$ y \f$, does not vanish.
  */
 class CoarseOracleBase
 {
@@ -72,12 +78,8 @@ public:
 
     // Compute parameters for coarse model
     // Note that unlike the coarse models - which take a coarse vector as argument - this takes a fine vector.
-    // Models are based on the difference w of coarse gradients, and restricted fine gradients.
-
-    // The vector w_k is the difference between coarse gradient grad y, at the restricted point y = r(x),
-    // and the restricted gradient R grad x. The latter goes to zero, the former does not. Therefore,
-    // the coarse residual res(y) is too loose for computing an accurate grad y resp. w_k.
-    // Use the restricted gradient norm as relative tolerance instead.
+    // The model is given by y and G w, built from the Euclidean derivative of the coarse objective at y and the
+    // restricted fine gradient (see the class comment).
 
     void update_model(const Vector<double>& x_fine)
     {
@@ -101,7 +103,7 @@ public:
 #ifdef CPU_TIME
         std::cerr << "[" << timer.cpu_time() << "] coarse: " << T_fine.id() << "-fine gradient\n";
 #endif
-        // tolerance from the residual of the fine objective
+        // inner solves with the tolerances of the functional's inverses, relative to the right-hand side
         T_fine.gradient(m_state.x, m_state.x_grad);
 
         AssertDimension(m_state.x_grad.size(), n_fine);
@@ -113,17 +115,17 @@ public:
         vector_transport.vector_restriction(m_state.y, m_state.x, m_state.x_grad, m_state.x_grad_restr);
         AssertDimension(m_state.x_grad_restr.size(), n_coarse);
 
-        // Compute coarse (F or M)-gradient
+        // Compute correction term: Gw^T v = Df_H(y)[v] - <R grad f_h(x), v>_G for v in the tangent space at y
 #ifdef CPU_TIME
-        std::cerr << "[" << timer.cpu_time() << "] coarse: " << T_coarse.id() << "-coarse gradient\n";
+        std::cerr << "[" << timer.cpu_time() << "] coarse: " << T_coarse.id() << "-coarse differential\n";
 #endif
-        // tolerance from the norm of the restricted gradient (see update_model() comment)
-        T_coarse.gradient(m_state.y, m_state.y_grad, T_coarse.metric().norm(m_state.x_grad_restr));
-        AssertDimension(m_state.y_grad.size(), n_coarse);
+        T_coarse.differential(m_state.y, m_state.Gw);
+        AssertDimension(m_state.Gw.size(), n_coarse);
 
-        // Compute correction term
-        m_state.w = m_state.y_grad;
-        m_state.w.add(-1.0, m_state.x_grad_restr);
+        // A state-dependent G (e.g. A(y)) refers to the point of the last update: T_coarse.update(y) above
+        Vector<double> G_x_grad_restr(n_coarse);
+        T_coarse.metric().apply(G_x_grad_restr, m_state.x_grad_restr);
+        m_state.Gw.add(-1.0, G_x_grad_restr);
     }
 
     //! Metric of the coarse model, i.e. of the coarse tilt oracle
@@ -163,7 +165,7 @@ protected:
 // an OracleBase built on top of the problem-independent CoarseOracleBase.
 template <typename T>
 concept CoarseOracle = std::derived_from<T, OracleBase>
-                    && std::constructible_from<T, CoarseOracleBase&, SolverOptions>;
+                    && std::constructible_from<T, CoarseOracleBase&>;
 
 // Contract for the residual of a coarse model, built by FullApproximationScheme::cycle() from the coarse
 // model and the functional of the coarse level
