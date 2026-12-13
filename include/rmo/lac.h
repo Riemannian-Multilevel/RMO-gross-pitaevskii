@@ -2,7 +2,6 @@
 #define RMO_LAC_H
 
 #include "option_types.h"
-#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -190,7 +189,11 @@ private:
 };
 
 
-/** @brief Transpose \f$ A^\top \f$ of an operator: vmult() applies its Tvmult() and vice versa. */
+/**
+ * @brief Transpose \f$ A^\top \f$ of an operator: vmult() applies its Tvmult() and vice versa.
+ *
+ * The constructor argument does not determine @p VectorType: name both template arguments.
+ */
 template <typename OperatorType, typename VectorType>
 class TransposeMatrix
 {
@@ -219,14 +222,16 @@ public:
         m_matrix.vmult(dst, src);
     }
 
+    /** @brief Number of rows: the number of columns of \f$ A \f$. */
     global_dof_index m() const
     {
-        return m_matrix.m();
+        return m_matrix.n();
     }
 
+    /** @brief Number of columns: the number of rows of \f$ A \f$. */
     global_dof_index n() const
     {
-        return m_matrix.n();
+        return m_matrix.m();
     }
 
 private:
@@ -265,16 +270,14 @@ public:
     void vmult(const OperatorType& matrix, VectorType &dst, const VectorType &rhs, const AbsTol tol) const
     {
         AssertThrow(tol.value > 0, dealii::ExcMessage("AbsTol must be positive"));
-        solve(matrix, dst, rhs, tol.value);
+        solve(matrix, m_precond, dst, rhs, tol.value);
     }
 
     /** @brief As above, with the relative tolerance `SolverOptions::tol_inner`, which must lie in (0, 1). */
     template <typename VectorType>
     void vmult(const OperatorType& matrix, VectorType &dst, const VectorType &rhs) const
     {
-        AssertThrow(m_reltol > 0 && m_reltol < 1,
-                    dealii::ExcMessage("relative inner tolerance must lie in (0, 1), got " + std::to_string(m_reltol)));
-        solve(matrix, dst, rhs, m_reltol * rhs.l2_norm());
+        solve(matrix, m_precond, dst, rhs, relative_tol(rhs));
     }
 
     /** @brief \f$ dst = A^{-1} rhs \f$, with the relative tolerance `SolverOptions::tol_inner`. */
@@ -285,12 +288,16 @@ public:
     template <typename VectorType>
     void vmult(VectorType& dst, const VectorType& rhs, const AbsTol tol) const { vmult(m_matrix, dst, rhs, tol); }
 
-    /** @brief \f$ dst = A^{-\top} rhs \f$ */
+    /**
+     * @brief \f$ dst = A^{-\top} rhs \f$, with the relative tolerance `SolverOptions::tol_inner`: the solve with
+     * \f$ A^\top \f$ and the transposed preconditioner. The preconditioner applies \f$ P^{-1} \approx A^{-1} \f$, its
+     * transpose \f$ P^{-\top} \approx A^{-\top} \f$.
+     */
     template <typename VectorType>
     void Tvmult(VectorType& dst, const VectorType& rhs) const
     {
-        // solve() applies vmult(), so we need to use a vmult() -> Tvmult() wrapper
-        vmult(TransposeMatrix(m_matrix), dst, rhs);
+        solve(TransposeMatrix<OperatorType, VectorType>(m_matrix), TransposeMatrix<PrecondType, VectorType>(m_precond),
+              dst, rhs, relative_tol(rhs));
     }
 
     /** @brief Solver statistics of the last solve. */
@@ -298,8 +305,20 @@ public:
 
 
 private:
+    //! `SolverOptions::tol_inner` times \f$ \| rhs \|_2 \f$; tol_inner must lie in (0, 1).
     template <typename VectorType>
-    void solve(const OperatorType& matrix, VectorType &dst, const VectorType &rhs, const double tol) const
+    double relative_tol(const VectorType& rhs) const
+    {
+        AssertThrow(m_reltol > 0 && m_reltol < 1,
+                    dealii::ExcMessage("relative inner tolerance must lie in (0, 1), got " + std::to_string(m_reltol)));
+        return m_reltol * rhs.l2_norm();
+    }
+
+    //! Solves \f$ matrix \cdot dst = rhs \f$ with the preconditioner @p precond to the absolute tolerance @p tol,
+    //! starting from zero; @p matrix and @p precond are \f$ A \f$ and \f$ P \f$ or their transposes.
+    template <typename Matrix, typename Preconditioner, typename VectorType>
+    void solve(const Matrix& matrix, const Preconditioner& precond, VectorType &dst, const VectorType &rhs,
+               const double tol) const
     {
         dst = 0.0;
         m_control = SolverControl(m_max_iter, tol);
@@ -312,19 +331,19 @@ private:
                     typename dealii::SolverGMRES<VectorType>::AdditionalData data;
                     data.right_preconditioning = true;
                     dealii::SolverGMRES<VectorType> solver(m_control, data);
-                    solver.solve(matrix, dst, rhs, m_precond);
+                    solver.solve(matrix, dst, rhs, precond);
                 }
                 break;
             case SolverMethod::MINRES:
                 {
                     dealii::SolverMinRes<VectorType> solver(m_control);
-                    solver.solve(matrix, dst, rhs, m_precond);
+                    solver.solve(matrix, dst, rhs, precond);
                 }
                 break;
             case SolverMethod::CG:
                 {
                     dealii::SolverCG<VectorType> solver(m_control);
-                    solver.solve(matrix, dst, rhs, m_precond);
+                    solver.solve(matrix, dst, rhs, precond);
                 }
                 break;
             default:
@@ -411,13 +430,13 @@ public:
      *  tolerance `SolverOptions::tol_inner`. */
     void vmult(const OperatorType& matrix, VectorType& dst, const VectorType& src) const
     {
-        dispatch(matrix, dst, src, std::nullopt);
+        dispatch(matrix, [&](const auto& inv) { inv.vmult(dst, src); });
     }
 
     /** @brief As above, with the absolute tolerance @p tol. */
     void vmult(const OperatorType& matrix, VectorType& dst, const VectorType& src, const AbsTol tol) const
     {
-        dispatch(matrix, dst, src, tol);
+        dispatch(matrix, [&](const auto& inv) { inv.vmult(dst, src, tol); });
     }
 
     /** @brief \f$ dst = A^{-1} src \f$, with the relative tolerance `SolverOptions::tol_inner`. */
@@ -426,10 +445,11 @@ public:
     /** @brief \f$ dst = A^{-1} src \f$, with the absolute tolerance @p tol. */
     void vmult(VectorType& dst, const VectorType& src, const AbsTol tol) const { vmult(m_op, dst, src, tol); }
 
-    /** @brief \f$ dst = A^{-\top} src \f$ */
+    /** @brief \f$ dst = A^{-\top} src \f$, with the relative tolerance `SolverOptions::tol_inner`
+     *  (InverseMatrix::Tvmult()). */
     void Tvmult(VectorType& dst, const VectorType& src) const
     {
-        vmult(TransposeMatrix(m_op), dst, src);
+        dispatch(m_op, [&](const auto& inv) { inv.Tvmult(dst, src); });
     }
 
     /** @brief Krylov iterations of all solves so far; the difference over a block of code counts its iterations. */
@@ -437,36 +457,32 @@ public:
 
 
 private:
-    //! @p tol: absent for the relative tolerance `SolverOptions::tol_inner`.
-    void dispatch(const OperatorType& matrix, VectorType& dst, const VectorType& src,
-                  const std::optional<AbsTol> tol) const
+    //! Calls @p solve with the InverseMatrix of @p matrix and the configured preconditioner.
+    template <typename Solve>
+    void dispatch(const OperatorType& matrix, const Solve& solve) const
     {
         // Type erasure: select solve_with template argument, based on preconditioner argument
         switch (m_precond_type) {
             case Precondition::SPARSE_ILU:
-                solve_with(matrix, dst, src, ilu_precond, tol);
+                solve_with(matrix, ilu_precond, solve);
                 break;
             case Precondition::DIAGONAL:
-                solve_with(matrix, dst, src, jacobi_precond, tol);
+                solve_with(matrix, jacobi_precond, solve);
                 break;
             case Precondition::NONE:
-                solve_with(matrix, dst, src, dealii::PreconditionIdentity(), tol);
+                solve_with(matrix, dealii::PreconditionIdentity(), solve);
                 break;
             default:
                 throw dealii::ExcNotImplemented(__PRETTY_FUNCTION__);
         }
     }
 
-    template <typename VectorType, typename PrecondType>
-    void solve_with(const OperatorType& matrix, VectorType& dst, const VectorType& src,
-                    const PrecondType& precond, const std::optional<AbsTol> tol) const
+    //! @p solve applies the InverseMatrix of @p matrix and @p precond; adds its Krylov iterations to n_steps().
+    template <typename PrecondType, typename Solve>
+    void solve_with(const OperatorType& matrix, const PrecondType& precond, const Solve& solve) const
     {
         const InverseMatrix<OperatorType, PrecondType> inv(matrix, m_options, precond);
-        if (tol) {
-            inv.vmult(dst, src, *tol);
-        } else {
-            inv.vmult(dst, src);
-        }
+        solve(inv);
         m_n_steps += inv.control().last_step();
     }
 

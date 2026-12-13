@@ -95,6 +95,7 @@ add_rmo_executable(test_coherence SOURCE staging/test/coherence.cc LINK_LIBS Boo
 add_rmo_executable(test_inner_tolerance SOURCE staging/test/inner_tolerance.cc LINK_LIBS Boost::program_options fmt::fmt)
 add_rmo_executable(test_energy SOURCE staging/test/energy.cc)
 add_rmo_executable(test_operator SOURCE staging/test/operator.cc)
+add_rmo_executable(test_lac SOURCE staging/test/lac.cc)
 
 # ARPACK is optional in deal.II; the test reports 77 (skip) when it is unavailable
 add_test(NAME arpack COMMAND test_arpack --dimension 2 --level 5 --radius 8 --tol-residual 1e-10)
@@ -107,3 +108,4 @@ add_test(NAME inner_tolerance COMMAND test_inner_tolerance --level 6 --boundary 
          --line-search --max-iter 2000 --tol-residual 1e-9)
 add_test(NAME energy COMMAND test_energy)
 add_test(NAME operator COMMAND test_operator)
+add_test(NAME lac COMMAND test_lac)
