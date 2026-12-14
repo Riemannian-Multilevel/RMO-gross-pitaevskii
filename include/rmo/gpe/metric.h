@@ -9,7 +9,7 @@
  * @file
  * @brief Projections onto the tangent space \f$ T_x \mathcal{S} = \{ v : x^\top M v = 0 \} \f$ of the unit-mass
  * sphere, orthogonal in the metric of a Riemannian gradient (energy-adaptive \f$ A_x \f$, mass \f$ M \f$, or
- * Euclidean, the F-metric), and random tangent vectors for tests.
+ * Euclidean, the F-metric), the transposes of the \f$ M \f$- and F-projections, and random tangent vectors for tests.
  *
  * Arguments: the base point `x` on the sphere, the mass matrix `M`, the vector `v` to project and the result
  * `output`.
@@ -87,6 +87,23 @@ void project_onto_tangent_space(const Vector<double>& x, const MatrixType& M, co
     output.add(-xMv, x);
 }
 
+/**
+ * @brief Transpose of project_onto_tangent_space(): \f$ \mathrm{output} = v - (x^\top v) \, M x \f$.
+ * For \f$ v = M w \f$ this is \f$ M \Pi^M_x w \f$, and \f$ M w \f$ for tangent \f$ w \f$.
+ */
+template <typename MatrixType>
+void project_onto_tangent_space_transpose(const Vector<double>& x, const MatrixType& M, const Vector<double>& v,
+                                          Vector<double>& output)
+{
+    AssertDimension(x.size(), v.size());
+    Vector<double> Mx(x.size());
+    M.vmult(Mx, x);
+    const double xv = x*v;
+
+    output = v;
+    output.add(-xv, Mx);
+}
+
 /** @brief Random tangent vector: entries drawn from @p dist, projected \f$ M \f$-orthogonally. */
 template <typename MatrixType>
 void random_tangent_vector(const Vector<double>& x, const MatrixType& M,
@@ -131,6 +148,14 @@ void project_onto_tangent_space(const Vector<double>& x, const MatrixType& M, co
     // Output: xi - (nom / denom) * (M * phi)
     output = v;
     output.add(-nom / denom, Mx);
+}
+
+/** @brief Transpose of project_onto_tangent_space(), which is symmetric: the same projection. */
+template <typename MatrixType>
+void project_onto_tangent_space_transpose(const Vector<double>& x, const MatrixType& M, const Vector<double>& v,
+                                          Vector<double>& output)
+{
+    frobenius::project_onto_tangent_space(x, M, v, output);
 }
 
 /** @brief Random tangent vector: entries drawn from @p dist, projected Euclidean-orthogonally. */
