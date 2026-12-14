@@ -144,7 +144,8 @@ RGD options:
 multilevel options:
   --levels arg                          number of times to globally refine the
                                         mesh
-  --multilevel arg                      levels for the multilevel hierarchy
+  --multilevel arg                      consecutive levels of the hierarchy,
+                                        e.g. 9,8,7
 
 Inner solver options:
   --solver arg (=cg)                    sparse solver (gmres|minres|cg); minres

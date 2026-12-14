@@ -84,6 +84,12 @@ public:
         , constraints_c(constraints_coarse)
         , constraints_f(constraints_fine)
     {
+        // MGTwoLevelTransfer refines each coarse cell at most once. It checks this only in Debug mode; in Release
+        // a gap between the levels gives a wrong prolongation without an error.
+        AssertThrow(dof_fine.get_triangulation().n_global_levels() ==
+                        dof_coarse.get_triangulation().n_global_levels() + 1,
+                    dealii::ExcMessage("LinearTransferMG: the fine mesh must be one global refinement of the coarse "
+                                       "mesh"));
         transfer.reinit(dof_fine, dof_coarse, constraints_fine, constraints_coarse);
     }
 

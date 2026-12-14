@@ -47,7 +47,7 @@ inline po::options_description mg_cli_options() {
         ("levels", po::value<int>(),
             "number of times to globally refine the mesh")
         ("multilevel", po::value<std::string>(),
-            "levels for the multilevel hierarchy");
+            "consecutive levels of the hierarchy, e.g. 9,8,7");
         // ("min-level", po::value<int>()->default_value(0),
         //     "minimal level for multilevel")
         // ("max-level", po::value<int>()->default_value(0),

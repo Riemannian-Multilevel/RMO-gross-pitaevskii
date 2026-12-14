@@ -180,7 +180,7 @@ public:
     MultiLevelExperiment(Potential&& V, const std::vector<unsigned> &levels,
                          GPE_Options options, SolverOptions options_slv)
     // The level vector approach assumes that
-    // A. not every level may be populated in the multilevel hierarchy
+    // A. the levels are consecutive: the transfer between two levels refines once (fe::LinearTransferMG)
     // B. the exact level is required, since meshes are defined by number of refinements
     // C. levels are processed from fine (N) to coarse (n), N > n refinements
         : m_levels(levels)
@@ -191,6 +191,9 @@ public:
 
         AssertThrow(std::ranges::adjacent_find(m_levels) == m_levels.end(),
             dealii::ExcMessage("level indices are not unique"));
+        // Before the assembly on all levels, which LinearTransferMG would otherwise reject only afterwards
+        AssertThrow(max_level - min_level + 1 == m_levels.size(),
+            dealii::ExcMessage("--multilevel: the levels must be consecutive"));
 
         // Set number of levels for multilevel objects
         {
