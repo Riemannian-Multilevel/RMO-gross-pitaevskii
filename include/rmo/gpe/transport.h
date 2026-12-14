@@ -65,12 +65,12 @@ public:
 
     /**
      * @brief Differential of \f$ r \f$ at @p x_fine in the direction \f$ v \in T_x \mathcal{S}_h \f$, with
-     * \f$ \hat x = I_h^H x \f$, \f$ v_H = I_h^H v \f$ and \f$ n = \|\hat x\|_{M_H} \f$:
-     * \f[ \mathrm{D}r(x)[v] = \frac{1}{n} \Big( v_H - \frac{\hat x^\top M_H v_H}{n^2} \, \hat x \Big) \f]
+     * \f$ \tilde x = I_h^H x \f$, \f$ v_H = I_h^H v \f$ and \f$ n = \|\tilde x\|_{M_H} \f$:
+     * \f[ \mathrm{D}r(x)[v] = \frac{1}{n} \Big( v_H - \frac{\tilde x^\top M_H v_H}{n^2} \, \tilde x \Big) \f]
      */
     void diff_restriction(const Vector<double>& x_fine, const Vector<double>& v, Vector<double>& dst) const override
     {
-        // Linear restriction of the base point: I_h^H(y)
+        // Linear restriction of the base point: I_h^H x
         Vector<double> x_lin(transfer.n_coarse());
         transfer.to_coarse_mesh(x_fine, x_lin);
 
@@ -84,7 +84,7 @@ public:
         Vector<double> v_H(transfer.n_coarse());
         transfer.to_coarse_mesh(v, v_H);
 
-        // Inner product: (I_h^H y)^T M_H (I_h^H v)
+        // Inner product: (I_h^H x)^T M_H (I_h^H v)
         Vector<double> M_v_H(transfer.n_coarse());
         M_coarse.vmult(M_v_H, v_H);
         const double inner_prod = x_lin * M_v_H;
@@ -97,12 +97,12 @@ public:
 
     /**
      * @brief Differential of \f$ p \f$ at @p y_coarse in the direction \f$ v \in T_y \mathcal{S}_H \f$, with
-     * \f$ \hat y = I_H^h y \f$, \f$ v_h = I_H^h v \f$ and \f$ n = \|\hat y\|_{M_h} \f$:
-     * \f[ \mathrm{D}p(y)[v] = \frac{1}{n} \Big( v_h - \frac{\hat y^\top M_h v_h}{n^2} \, \hat y \Big) \f]
+     * \f$ \tilde y = I_H^h y \f$, \f$ v_h = I_H^h v \f$ and \f$ n = \|\tilde y\|_{M_h} \f$:
+     * \f[ \mathrm{D}p(y)[v] = \frac{1}{n} \Big( v_h - \frac{\tilde y^\top M_h v_h}{n^2} \, \tilde y \Big) \f]
      */
     void diff_prolongation(const Vector<double>& y_coarse, const Vector<double>& v, Vector<double>& dst) const override
     {
-        // 1. Linear prolongation of the base point: I_H^h(x)
+        // 1. Linear prolongation of the base point: I_H^h y
         Vector<double> y_lin(transfer.n_fine());
         transfer.to_fine_mesh(y_coarse, y_lin);
 
@@ -116,7 +116,7 @@ public:
         Vector<double> v_h(transfer.n_fine());
         transfer.to_fine_mesh(v, v_h);
 
-        // 4. Inner product: (I_H^h x)^T M_h (I_H^h v)
+        // 4. Inner product: (I_H^h y)^T M_h (I_H^h v)
         Vector<double> M_v_h(transfer.n_fine());
         M_fine.vmult(M_v_h, v_h);
         const double inner_prod = y_lin * M_v_h;
@@ -125,6 +125,29 @@ public:
         dst = v_h;
         dst.add(-inner_prod / n_h_sq, y_lin);
         dst /= n_h;
+    }
+
+    /**
+     * @brief Transpose of diff_prolongation() at @p y_coarse, applied to a fine vector @p u.
+     *
+     * diff_prolongation() is the product \f$ \mathrm{D}p(y) = \frac{1}{n} \big( I - \frac{1}{n^2} \tilde y
+     * \tilde y^\top M_h \big) I_H^h \f$. Transposing each factor and reversing their order gives
+     * \f[ \mathrm{D}p(y)^\top u = \frac{1}{n} (I_H^h)^\top \Big( u - \frac{\tilde y^\top u}{n^2} \, M_h \tilde y
+     * \Big) . \f]
+     */
+    void diff_prolongation_transpose(const Vector<double>& y_coarse, const Vector<double>& u,
+                                     Vector<double>& dst) const override
+    {
+        // Linear prolongation of the base point, I_H^h y, and its squared norm ||I_H^h y||_{M_h}^2
+        Vector<double> y_lin(transfer.n_fine()), M_y_lin(transfer.n_fine());
+        transfer.to_fine_mesh(y_coarse, y_lin);
+        M_fine.vmult(M_y_lin, y_lin);
+        const double n_h_sq = y_lin * M_y_lin;
+
+        Vector<double> u_h(u);
+        u_h.add(-(y_lin * u) / n_h_sq, M_y_lin);
+        transfer.Tfine(u_h, dst);
+        dst /= std::sqrt(n_h_sq);
     }
 
 private:
