@@ -83,10 +83,19 @@ Vector<double> eigen_residual(const MatrixType& A, const MatrixType& M, const Ve
 }
 
 /**
- * @brief Residual of the coarse model \f$ E(\zeta) - \langle w, R_\phi^{-1}(\zeta) \rangle_G \f$: eigen_residual()
- * with the tilt \f$ g = \mathrm{D}R_\phi^{-1}(\zeta)^\top G w \f$ (ellipsoid::retract_inv_diff_by_norm_transpose()),
- * the Euclidean gradient of the correction term.
+ * @brief Residual of the coarse model \f$ \Psi(\zeta) = E(\zeta) - (G w)^\top R_\phi^{-1}(\zeta) \f$:
+ * \f[ r = A \zeta - \frac{\zeta^\top A \zeta}{\zeta^\top M \zeta} \, M \zeta
+ *       - \frac{1}{\phi^\top M \zeta} \Big( G w - \frac{\zeta^\top G w}{\phi^\top M \zeta} \, M \phi \Big) \f]
  *
+ * The last term is \f$ g = \mathrm{D}R_\phi^{-1}(\zeta)^\top G w \f$, the Euclidean gradient of the correction term
+ * (ellipsoid::retract_inv_diff_by_norm_transpose()). The result is eigen_residual() with the tilt \f$ g \f$:
+ * \f$ \zeta^\top g = 0 \f$, so its \f$ \lambda \f$ is the Rayleigh quotient
+ * \f$ \zeta^\top A \zeta / \zeta^\top M \zeta \f$.
+ *
+ * @param A The state-dependent total linear operator at @p zeta (\f$A_\zeta\f$).
+ * @param M The mass matrix (\f$M\f$).
+ * @param zeta The point of evaluation \f$ \zeta \f$.
+ * @param phi The base point \f$ \phi \f$ of the coarse model.
  * @param Gw The correction \f$ w \f$ with the metric \f$ G \f$ of the correction term applied.
  */
 template <typename MatrixType>
@@ -216,16 +225,24 @@ void coarse_grad_mass(const MatrixType& M,
 }
 
 /**
- * @brief Riemannian gradient of the coarse model in the energy-adaptive metric, \f$ \Pi_A(A^{-1} r) \f$ with the
- * residual \f$ r \f$ of coarse_eigen_residual() and the \f$ A \f$-orthogonal projection \f$ \Pi_A \f$ onto
+ * @brief Riemannian gradient of the coarse model in the energy-adaptive metric,
+ * \f[ \grad_A \Psi(\zeta) = \Pi_A(\zeta - A^{-1} g), \qquad
+ *     \Pi_A u = u - \frac{\zeta^\top M u}{\zeta^\top M A^{-1} M \zeta} \, A^{-1} M \zeta , \f]
+ * with \f$ g \f$ of coarse_eigen_residual() and the \f$ A \f$-orthogonal projection \f$ \Pi_A \f$ onto
  * \f$ T_\zeta \mathcal{S} \f$ (metric::energy::project_onto_tangent_space()).
  *
- * Equal to \f$ \Pi_A(\zeta - A^{-1} \mathrm{D}R_\phi^{-1}(\zeta)^\top G w) \f$: \f$ A^{-1} r \f$ differs from
- * \f$ \zeta - A^{-1} \mathrm{D}R_\phi^{-1}(\zeta)^\top G w \f$ by a multiple of \f$ A^{-1} M \zeta \f$, which
- * \f$ \Pi_A \f$ removes. Both solves then have errors relative to the gradient: \f$ r \f$ vanishes at the critical
- * points of the coarse model, and the error of \f$ A^{-1} M \zeta \f$ enters with the factor
- * \f$ \zeta^\top M A^{-1} r \f$: an error \f$ e \f$ of \f$ A^{-1} M \zeta \f$ changes the result by
- * \f[ -\frac{\zeta^\top M A^{-1} r}{\zeta^\top M (A^{-1} M \zeta + e)} \, \Pi_A e. \f]
+ * Computed as \f$ \Pi_A(A^{-1} r) \f$ with the residual \f$ r = A \zeta - \lambda M \zeta - g \f$ of
+ * coarse_eigen_residual(), \f$ \lambda \f$ its Rayleigh quotient. This is the same vector:
+ * \f$ A^{-1} r = \zeta - A^{-1} g - \lambda A^{-1} M \zeta \f$, and \f$ \Pi_A(A^{-1} M \zeta) = 0 \f$.
+ *
+ * The reason for \f$ r \f$: a relative tolerance of @p A_inv then bounds the error of both solves relative to the
+ * gradient.
+ * - \f$ A^{-1} r \f$: the right-hand side vanishes at the critical points of the coarse model; \f$ g \f$ does not.
+ * - \f$ A^{-1} M \zeta \f$ in \f$ \Pi_A \f$: the right-hand side does not vanish, but the solution is multiplied by
+ *   \f$ \zeta^\top M u \f$. For \f$ u = A^{-1} r \f$ this factor vanishes with \f$ r \f$; for
+ *   \f$ u = \zeta - A^{-1} g \f$ it is \f$ \lambda \, \zeta^\top M A^{-1} M \zeta \f$ at a critical point. With
+ *   \f$ A^{-1} M \zeta + e \f$ in place of \f$ A^{-1} M \zeta \f$, \f$ \Pi_A u \f$ changes by
+ *   \f[ -\frac{\zeta^\top M u}{\zeta^\top M (A^{-1} M \zeta + e)} \, \Pi_A e . \f]
  */
 template <typename MatrixType, typename InverseMatrixType>
 void coarse_grad_energy_adaptive(const MatrixType& M, const InverseMatrixType& A_inv, const MatrixType& A,
