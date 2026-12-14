@@ -321,8 +321,8 @@ int main(int argc, char* argv[])
                     builder_c.get_package().get_constraints(), builder_f.get_package().get_constraints());
                 const ManifoldTransfer<Operator> point_transfer(transfer, M_c, M_f);
 
-                const MassProjectionTransport<Operator> mass_projection(transfer, M_c, M_f);
-                const DifferentialTransport<Operator> differential(point_transfer, M_c, M_f);
+                const ProjectionTransport<MetricKind::MASS, Operator> mass_projection(transfer, M_c, M_f);
+                const DifferentialTransport<MetricKind::MASS, Operator> differential(point_transfer, M_c, M_f);
                 const AdjointRestrictionTransport<Operator, InverseM> adjoint_restriction(transfer, M_c, M_f, M_inv_c);
                 const AdjointDifferentialTransport<Operator, InverseM> adjoint_differential(
                     transfer, point_transfer, M_c, M_f, M_inv_c);

@@ -40,10 +40,10 @@ static auto build_transfers(const DoFHandler<dim>& dofs_c, const DoFHandler<dim>
         vector_transport = std::make_shared<FrobeniusProjectionTransport<Operator>>(*transfer, M_c, M_f);
     }
     else if (options_cm.transport_t == Transport::MASS) {
-        vector_transport = std::make_shared<MassProjectionTransport<Operator>>(*transfer, M_c, M_f);
+        vector_transport = std::make_shared<ProjectionTransport<MetricKind::MASS, Operator>>(*transfer, M_c, M_f);
     }
     else if (options_cm.transport_t == Transport::DIFFERENTIAL) {
-        vector_transport = std::make_shared<DifferentialTransport<Operator>>(*point_transfer, M_c, M_f);
+        vector_transport = std::make_shared<DifferentialTransport<MetricKind::MASS, Operator>>(*point_transfer, M_c, M_f);
     }
     else if (options_cm.transport_t == Transport::ADJOINT_RESTRICTION) {
         vector_transport = std::make_shared<AdjointRestrictionTransport<Operator, InverseM>>(*transfer, M_c, M_f, M_inv_c);
@@ -58,7 +58,7 @@ static auto build_transfers(const DoFHandler<dim>& dofs_c, const DoFHandler<dim>
         vector_transport = std::make_shared<FrobeniusAdjointDifferentialTransport<Operator>>(*transfer, *point_transfer, M_c, M_f);
     }
     else if (options_cm.transport_t == Transport::DIFFERENTIAL_FROBENIUS) {
-        vector_transport = std::make_shared<FrobeniusDifferentialTransport<Operator>>(*point_transfer, M_c, M_f);
+        vector_transport = std::make_shared<DifferentialTransport<MetricKind::FROBENIUS, Operator>>(*point_transfer, M_c, M_f);
     }
     else {
         std::abort();

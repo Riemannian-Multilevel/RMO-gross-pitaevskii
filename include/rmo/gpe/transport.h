@@ -5,6 +5,7 @@
 #include <rmo/gpe/metric.h>
 
 #include <rmo/ropt/transport.h>
+#include <rmo/option_types.h>
 
 /**
  * @file
@@ -14,15 +15,21 @@
  * Notation: \f$ x \in \mathcal{S}_h \f$ is the fine and \f$ y \in \mathcal{S}_H \f$ the coarse point (arguments
  * `x_fine`, `y_coarse`); \f$ I_H^h \f$ and \f$ I_h^H \f$ are the prolongation and restriction of the
  * LinearTransferBase, \f$ \Pi^M \f$ and \f$ \Pi^F \f$ the \f$ M \f$- and F-orthogonal projections onto the tangent
- * space at the subscripted point (namespace metric), and \f$ \tilde y = I_H^h y \f$, \f$ n = \|\tilde y\|_{M_h} \f$.
+ * space at the subscripted point (detail::project()), and \f$ \tilde y = I_H^h y \f$, \f$ n = \|\tilde y\|_{M_h} \f$.
+ * In the paper, \f$ x \f$ is \f$ \phi \f$, \f$ y \f$ is \f$ \psi \f$, the F-metric is the Euclidean metric
+ * \f$ \langle a, b \rangle_e = a^\top b \f$, and \f$ \mathcal{P} \f$, \f$ \mathcal{R} \f$ are \f$ P^\phi_\psi \f$,
+ * \f$ R^\psi_\phi \f$.
  *
  * A vector transport maps \f$ \mathcal{P}: T_y \mathcal{S}_H \to T_x \mathcal{S}_h \f$ (vector_prolongation()) and
  * \f$ \mathcal{R}: T_x \mathcal{S}_h \to T_y \mathcal{S}_H \f$ (vector_restriction()):
- * - MassProjectionTransport: \f$ \mathcal{P} v = \Pi^M_x I_H^h v \f$, \f$ \mathcal{R} v = \Pi^M_y I_h^H v \f$;
+ * The metric of the projections of ProjectionTransport and DifferentialTransport is the template argument
+ * @p K, MetricKind::MASS or FROBENIUS:
+ * - ProjectionTransport<K> (Version IV): \f$ \mathcal{P} v = \Pi^K_x I_H^h v \f$,
+ *   \f$ \mathcal{R} v = \Pi^K_y I_h^H v \f$;
+ * - DifferentialTransport<K> (not a Version of the paper): \f$ \mathcal{P} v = \Pi^K_x \mathrm{D}p(y)[v] \f$ as in
+ *   Version III, \f$ \mathcal{R} v = \Pi^K_y \mathrm{D}r(x)[v] \f$;
  * - FrobeniusProjectionTransport (= FrobeniusAdjointRestrictionTransport): \f$ \mathcal{P} v = \Pi^F_x I_H^h v \f$,
  *   \f$ \mathcal{R} v = \Pi^F_y (I_H^h)^\top v \f$;
- * - DifferentialTransport: \f$ \mathcal{P} v = \Pi^M_x \mathrm{D}p(y)[v] \f$, \f$ \mathcal{R} v = \Pi^M_y \mathrm{D}r(x)[v] \f$
- *   (FrobeniusDifferentialTransport: with \f$ \Pi^F \f$);
  * - AdjointRestrictionTransport: \f$ \mathcal{P} v = \Pi^M_x I_H^h v \f$,
  *   \f$ \mathcal{R} v = \Pi^M_y M_H^{-1} (I_H^h)^\top M_h v \f$;
  * - AdjointDifferentialTransport: \f$ \mathcal{P} v = \Pi^M_x \mathrm{D}p(y)[v] \f$,
@@ -30,11 +37,32 @@
  * - FrobeniusAdjointDifferentialTransport: \f$ \mathcal{P} v = \Pi^F_x \mathrm{D}p(y)[v] \f$,
  *   \f$ \mathcal{R} v = \frac1n \Pi^F_y (I_H^h)^\top \big( v - \frac{\tilde y^\top v}{n^2} M_h \tilde y \big) \f$.
  *
- * For the differential transports, \f$ \mathcal{R} \f$ is not the adjoint of \f$ \mathcal{P} \f$: both are
- * differentials of independent point maps.
+ * For ProjectionTransport and DifferentialTransport, \f$ \mathcal{R} \f$ is not the adjoint of \f$ \mathcal{P} \f$:
+ * it restricts with \f$ I_h^H \f$ or \f$ \mathrm{D}r(x) \f$, independently of the prolongation.
  */
 namespace rmo::gpe
 {
+
+namespace detail
+{
+
+//! @p v projected onto \f$ T_x \mathcal{S} \f$, orthogonally in the metric @p K (MetricKind::MASS or FROBENIUS):
+//! metric::mass or metric::frobenius::project_onto_tangent_space()
+template <MetricKind K, typename MatrixType>
+void project(const Vector<double>& x, const MatrixType& M, const Vector<double>& v, Vector<double>& dst)
+{
+    static_assert(K == MetricKind::MASS || K == MetricKind::FROBENIUS, "projection in the M- or the F-metric");
+
+    if constexpr (K == MetricKind::MASS) {
+        metric::mass::project_onto_tangent_space(x, M, v, dst);
+    }
+    else {
+        metric::frobenius::project_onto_tangent_space(x, M, v, dst);
+    }
+}
+
+} // namespace detail
+
 
 /** @brief Point maps \f$ r \f$, \f$ p \f$ between the spheres and their differentials (metric-independent). */
 template <typename MatrixType>
@@ -156,17 +184,19 @@ private:
     const MatrixType& M_fine;
 };
 
-/** @brief Transport by linear transfer and \f$ M \f$-orthogonal projection, see the file documentation. */
-template <typename MatrixType>
-class MassProjectionTransport : public VectorTransportBase
+/**
+ * @brief Transport by linear transfer and orthogonal projection in the metric @p K (MetricKind::MASS or FROBENIUS).
+ *
+ * The restriction injects at the coarse nodes. That suits the M-gradient, the coefficients of a function, but not
+ * the F-gradient, an assembled residual whose entries scale with the support of the basis functions. So K =
+ * FROBENIUS (Version IV in the F-metric) has no --transport value.
+ */
+template <MetricKind K, typename MatrixType>
+class ProjectionTransport : public VectorTransportBase
 {
 public:
-    static constexpr const char* id = "M";
-
-    MassProjectionTransport(const LinearTransferBase& I,
-                            const MatrixType& M_coarse,
-                            const MatrixType& M_fine)
-        : M_coarse(M_coarse), M_fine(M_fine), transfer(I)
+    ProjectionTransport(const LinearTransferBase& transfer, const MatrixType& M_coarse, const MatrixType& M_fine)
+        : M_coarse(M_coarse), M_fine(M_fine), transfer(transfer)
     {}
 
     void vector_prolongation(const Vector<double>& x_fine,
@@ -178,8 +208,8 @@ public:
         Vector<double> Iv(transfer.n_fine());
         transfer.to_fine_mesh(v_coarse, Iv);
 
-        // Orthogonal projection I(v \in T_x S_H) -> T_p(x) S_h in M-metric
-        metric::mass::project_onto_tangent_space(x_fine, M_fine, Iv, dst);
+        // K-orthogonal projection onto T_x S_h
+        detail::project<K>(x_fine, M_fine, Iv, dst);
     }
 
     void vector_restriction(const Vector<double>& y_coarse,
@@ -191,8 +221,8 @@ public:
         Vector<double> Iv(transfer.n_coarse());
         transfer.to_coarse_mesh(v_fine, Iv);
 
-        // Orthogonal projection I(v \in T_y S_h) -> T_r(y) S_H
-        metric::mass::project_onto_tangent_space(y_coarse, M_coarse, Iv, dst);
+        // K-orthogonal projection onto T_y S_H
+        detail::project<K>(y_coarse, M_coarse, Iv, dst);
     }
 
 private:
@@ -258,109 +288,40 @@ template <typename MatrixType>
 using FrobeniusAdjointRestrictionTransport = FrobeniusProjectionTransport<MatrixType>;
 
 
-/** @brief Transport by the differentials of the point maps and \f$ M \f$-orthogonal projection. */
-template <typename MatrixType>
+/**
+ * @brief Transport by the differentials of the point maps and orthogonal projection in the metric @p K.
+ *
+ * \f$ \mathrm{D}r(x) \f$ restricts by injection, as ProjectionTransport (see there).
+ */
+template <MetricKind K, typename MatrixType>
 class DifferentialTransport : public VectorTransportBase
 {
 public:
-    static constexpr const char* id = "D";
-
-    explicit DifferentialTransport(const ManifoldTransferBase& pt,
-                                   const MatrixType& M_coarse,
-                                   const MatrixType& M_fine)
-        : M_coarse(M_coarse), M_fine(M_fine), point_transfer(pt)
+    DifferentialTransport(const ManifoldTransferBase& point_transfer, const MatrixType& M_coarse,
+                          const MatrixType& M_fine)
+        : M_coarse(M_coarse), M_fine(M_fine), point_transfer(point_transfer)
     {}
-
-    void vector_prolongation(const Vector<double>& y_coarse, const Vector<double>& v_coarse,
-                             Vector<double>& dst) const
-    {
-        point_transfer.diff_prolongation(y_coarse, v_coarse, dst);
-    }
 
     void vector_prolongation(const Vector<double>& x_fine, const Vector<double>& y_coarse,
                              const Vector<double>& v_coarse, Vector<double>& dst) const override
     {
-        // Differential D_p(x): T_x S_H -> T_p(x) S_h
-        Vector<double> D_px(point_transfer.n_fine());
-        vector_prolongation(y_coarse, v_coarse, D_px);
+        // Differential Dp(y): T_y S_H -> T_p(y) S_h
+        Vector<double> D_py(point_transfer.n_fine());
+        point_transfer.diff_prolongation(y_coarse, v_coarse, D_py);
 
-        // Vector transport T_p(x) S_h -> T_y S_h
-        // TODO: which metric to choose for orthogonal projection?
-        // -> Use inheritance from DifferentialTransport base class (FrobeniusDifferentialTransport, MassDifferentialTransport)
-        metric::mass::project_onto_tangent_space(x_fine, M_fine, D_px, dst);
-    }
-
-    void vector_restriction(const Vector<double>& x_fine, const Vector<double>& v_fine,
-                            Vector<double>& dst) const
-    {
-        point_transfer.diff_restriction(x_fine, v_fine, dst);
+        // K-orthogonal projection onto T_x S_h
+        detail::project<K>(x_fine, M_fine, D_py, dst);
     }
 
     void vector_restriction(const Vector<double>& y_coarse, const Vector<double>& x_fine,
                             const Vector<double>& v_fine, Vector<double>& dst) const override
     {
-        // Differential D_r(y): T_y S_h -> T_r(y) S_H
-        Vector<double> D_ry(point_transfer.n_coarse());
-        vector_restriction(x_fine, v_fine, D_ry);
+        // Differential Dr(x): T_x S_h -> T_r(x) S_H
+        Vector<double> D_rx(point_transfer.n_coarse());
+        point_transfer.diff_restriction(x_fine, v_fine, D_rx);
 
-        // Vector transport T_r(y) S_H -> T_x S_H
-        // TODO: which metric to choose for orthogonal projection?
-        metric::mass::project_onto_tangent_space(y_coarse, M_coarse, D_ry, dst);
-    }
-
-private:
-    const MatrixType& M_coarse;
-    const MatrixType& M_fine;
-
-    const ManifoldTransferBase& point_transfer;
-};
-
-
-/** @brief Transport by the differentials of the point maps and F-orthogonal projection. */
-template <typename MatrixType>
-class FrobeniusDifferentialTransport : public VectorTransportBase
-{
-public:
-    static constexpr const char* id = "FD";
-
-    explicit FrobeniusDifferentialTransport(const ManifoldTransferBase& pt,
-                                            const MatrixType& M_coarse,
-                                            const MatrixType& M_fine)
-        : M_coarse(M_coarse), M_fine(M_fine), point_transfer(pt)
-    {}
-
-    void vector_prolongation(const Vector<double>& y_coarse, const Vector<double>& v_coarse,
-                             Vector<double>& dst) const
-    {
-        point_transfer.diff_prolongation(y_coarse, v_coarse, dst);
-    }
-
-    void vector_prolongation(const Vector<double>& x_fine, const Vector<double>& y_coarse,
-                             const Vector<double>& v_coarse, Vector<double>& dst) const override
-    {
-        // Differential D_p(x): T_x S_H -> T_p(x) S_h
-        Vector<double> D_px(point_transfer.n_fine());
-        vector_prolongation(y_coarse, v_coarse, D_px);
-
-        // Vector transport T_p(x) S_h -> T_y S_h using F-orthogonal projection
-        metric::frobenius::project_onto_tangent_space(x_fine, M_fine, D_px, dst);
-    }
-
-    void vector_restriction(const Vector<double>& x_fine, const Vector<double>& v_fine,
-                            Vector<double>& dst) const
-    {
-        point_transfer.diff_restriction(x_fine, v_fine, dst);
-    }
-
-    void vector_restriction(const Vector<double>& y_coarse, const Vector<double>& x_fine,
-                            const Vector<double>& v_fine, Vector<double>& dst) const override
-    {
-        // Differential D_r(y): T_y S_h -> T_r(y) S_H
-        Vector<double> D_ry(point_transfer.n_coarse());
-        vector_restriction(x_fine, v_fine, D_ry);
-
-        // Vector transport T_r(y) S_H -> T_x S_H using F-orthogonal projection
-        metric::frobenius::project_onto_tangent_space(y_coarse, M_coarse, D_ry, dst);
+        // K-orthogonal projection onto T_y S_H
+        detail::project<K>(y_coarse, M_coarse, D_rx, dst);
     }
 
 private:
