@@ -1,6 +1,8 @@
 #ifndef RMO_TEST_CHECK_H
 #define RMO_TEST_CHECK_H
 
+#include <algorithm>
+#include <cmath>
 #include <exception>
 #include <iomanip>
 #include <iostream>
@@ -25,6 +27,19 @@ inline std::string sci(double x)
     std::ostringstream ss;
     ss << std::scientific << std::setprecision(2) << x;
     return ss.str();
+}
+
+//! The larger of @p acc and @p e, or NaN if either is NaN. std::max(acc, NaN) returns acc, so an error that is NaN
+//! would vanish from a running maximum and its check would pass.
+inline double max_or_nan(double acc, double e)
+{
+    return std::isnan(e) ? e : std::max(acc, e);
+}
+
+//! The smaller of @p acc and @p e, or NaN if either is NaN (see max_or_nan()).
+inline double min_or_nan(double acc, double e)
+{
+    return std::isnan(e) ? e : std::min(acc, e);
 }
 
 //! Prints one line per check and counts the failures.
