@@ -196,7 +196,6 @@ struct CoarseModelOptions
 {
     MetricKind metric_t;    // type of coarse oracle (shift metric, gradient metric); NONE: single-level
     MetricKind smooth_t;    // type of fine oracle (gradient descent on fine level)
-    MetricKind ccond_t;     // metric for evaluating coarse condition
     Transport transport_t;  // type of vector transport
 };
 

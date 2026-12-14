@@ -172,8 +172,6 @@ FAS options:
 Coarse model options:
   --metric arg (=mass)                  metric for coarse model
                                         (none|frobenius|mass)
-  --metric-cond arg (=none)             metric for coarse condition evaluation
-                                        (none|frobenius|mass)
   --transport arg (=mass)               vector transport operator
                                         (frobenius|mass|differential|adjoint_re
                                         striction|adjoint_differential|adjoint_

@@ -17,7 +17,6 @@
 
 #include <functional>
 #include <memory>
-#include <optional>
 #include <utility>
 
 /**
@@ -28,13 +27,6 @@
 namespace rmo
 {
 using dealii::MGLevelObject;
-
-// Metric on one level for the coarse condition ||R g||_{l-1} >= kappa ||g||_l of FullApproximationScheme;
-// nullptr: metric of the tilt oracle on that level.
-// Non-owning: an OperatorMetric refers to the operator of the level functional and must not outlive it.
-// This metric is independent of the metric used for evaluating the DE(x)[v] = <grad_x, v>_x in a line search.
-
-using LevelMetric = std::shared_ptr<const MetricBase>;
 
 
 /**
@@ -47,7 +39,6 @@ class FullApproximationScheme : public ObservableSolver<CycleInfo>
 {
 public:
     // Components are sorted in ascending level of discretization (from coarse to fine)
-    // cond_metric_mg[l]: metric on level l for the coarse condition, see LevelMetric
     // TODO: dependency injection
     FullApproximationScheme(MGLevelObject<std::shared_ptr<ManifoldBase>>          manifold_mg,
                             MGLevelObject<std::shared_ptr<ManifoldTransferBase>>  point_transfer_mg,
@@ -55,16 +46,11 @@ public:
                             MGLevelObject<std::shared_ptr<Functional>>            objective_mg,
                             const std::vector<unsigned> &level_indices,
                             MGLevelObject<DescentOptions>  options_descent_mg,
-                            FAS_Options options_fas,
-                            std::optional<MGLevelObject<LevelMetric>> cond_metric_mg = std::nullopt)
+                            FAS_Options options_fas)
         : level_indices(level_indices)
         , m_manifold_mg         (std::move(manifold_mg))
         , m_point_transfer_mg   (std::move(point_transfer_mg))
         , m_vector_transport_mg (std::move(vector_transport_mg))
-    // m_manifold_mg is initialized before m_cond_metric_mg, so its level bounds size the default
-        , m_cond_metric_mg      (cond_metric_mg ? std::move(*cond_metric_mg)
-                                                : MGLevelObject<LevelMetric>(m_manifold_mg.min_level(),
-                                                                             m_manifold_mg.max_level()))
         , m_objective_mg        (std::move(objective_mg))
         , options_descent_mg    (std::move(options_descent_mg))
         , options_fas(options_fas)
@@ -82,8 +68,6 @@ public:
         AssertDimension(m_vector_transport_mg.max_level(), max_level);
         AssertDimension(m_objective_mg.min_level(),        min_level);
         AssertDimension(m_objective_mg.max_level(),        max_level);
-        AssertDimension(m_cond_metric_mg.min_level(),      min_level);
-        AssertDimension(m_cond_metric_mg.max_level(),      max_level);
 
         // Check that level indices are contained within MGLevelObject
         AssertIndexRange(min_level, level_indices.front()+1);  // open range
@@ -265,10 +249,13 @@ public:
                 qk_base.update_model(x);
                 last_coarse_check = i;
 
-                // Compute coarse condition (in the configured norm, or the oracle's metric by default)
+                // Coarse condition: each gradient g = G^-1 Df in the metric G of its oracle, which gives the
+                // norm of the differential sqrt(Df^T G^-1 Df). Another metric X would give
+                // sqrt(Df^T G^-1 X G^-1 Df), which is the norm of the differential in X, sqrt(Df^T X^-1 Df),
+                // only if X = G.
                 const auto& state  = qk_base.get_state();
-                double norm_level  = cond_norm(level,        T_level,  state.x_grad);
-                double norm_coarse = cond_norm(coarse_level, T_coarse, state.x_grad_restr);
+                double norm_level  = T_level.metric().norm(state.x_grad);
+                double norm_coarse = T_coarse.metric().norm(state.x_grad_restr);
 
                 cond_grad_norm       = norm_level;
                 cond_grad_restr_norm = norm_coarse;
@@ -419,12 +406,6 @@ fine_step:
     void keep_history(bool keep) { m_keep_history = keep; }
 
 private:
-    double cond_norm(unsigned level, const OracleBase& T, const Vector<double>& v) const
-    {
-        const LevelMetric& metric = m_cond_metric_mg[level];
-        return metric ? metric->norm(v) : T.metric().norm(v);
-    }
-
     mutable dealii::Timer timer;
     unsigned min_level, max_level;
     std::vector<unsigned> level_indices;
@@ -432,7 +413,6 @@ private:
     MGLevelObject<std::shared_ptr<ManifoldBase>>          m_manifold_mg;
     MGLevelObject<std::shared_ptr<ManifoldTransferBase>>  m_point_transfer_mg;
     MGLevelObject<std::shared_ptr<VectorTransportBase>>   m_vector_transport_mg;
-    MGLevelObject<LevelMetric>                            m_cond_metric_mg;
     MGLevelObject<std::shared_ptr<Functional>>            m_objective_mg;
     MGLevelObject<DescentOptions>                         options_descent_mg;
     FAS_Options                                           options_fas;

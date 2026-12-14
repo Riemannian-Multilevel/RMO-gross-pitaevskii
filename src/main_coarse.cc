@@ -68,28 +68,6 @@ static auto build_transfers(const DoFHandler<dim>& dofs_c, const DoFHandler<dim>
 }
 
 
-// Metric for the coarse condition on one level, chosen by CoarseModelOptions::ccond_t
-template <typename System>
-static LevelMetric
-build_cond_metric(const GrossPitaevskiiFunctional<System>& objective, MetricKind ccond_t)
-{
-    using OpMetric = OperatorMetric<typename GrossPitaevskiiFunctional<System>::Operator>;
-
-    switch (ccond_t) {
-        case MetricKind::MASS:
-            return std::make_shared<OpMetric>(objective.get_M(), ccond_t);
-        case MetricKind::ENERGY_ADAPTIVE:  // A(x) at the state the level functional was last updated to
-            return std::make_shared<OpMetric>(objective.get_A(), ccond_t);
-        case MetricKind::FROBENIUS:
-            return std::make_shared<EuclideanMetric>();
-        case MetricKind::NONE:             // use the metric of the coarse model (oracle metric)
-            return nullptr;
-        default:
-            throw std::invalid_argument("unsupported metric for coarse condition");
-    }
-}
-
-
 // Reference problem using Riemannian gradient descent
 template <typename System>
 class SingleLevelExperiment
@@ -199,7 +177,6 @@ public:
         {
             builders_mg        .resize(min_level, max_level);
             objective_mg       .resize(min_level, max_level);
-            cond_metric_mg     .resize(min_level, max_level);
             manifold_mg        .resize(min_level, max_level);
             transfer_mg        .resize(min_level, max_level);
             point_transfer_mg  .resize(min_level, max_level);
@@ -248,10 +225,6 @@ public:
             vector_transport_mg[l] = vt;
         }
 
-        // Metric for the coarse condition on each level
-        for (auto l: m_levels) {
-            cond_metric_mg[l] = build_cond_metric(*objective_mg[l], options_cm.ccond_t);
-        }
         has_transfers = true;
     }
 
@@ -270,7 +243,7 @@ public:
 
         fas_solver = std::make_unique<FullApproximationScheme<Functional>>(
             manifold_mg, point_transfer_mg, vector_transport_mg, objective_mg, m_levels,
-            options_descent_mg, options_fas, cond_metric_mg
+            options_descent_mg, options_fas
         );
 
         observer = make_table_observer<CycleInfo>(simple_table, os, min_level, max_level);
@@ -326,7 +299,6 @@ private:
     MGLevelObject<std::unique_ptr<ModelBuilder<System>>> builders_mg;
 
     MGLevelObject<std::shared_ptr<Functional>> objective_mg;
-    MGLevelObject<LevelMetric> cond_metric_mg;
     MGLevelObject<std::shared_ptr<ManifoldBase>>                   manifold_mg;
     MGLevelObject<std::shared_ptr<LinearTransferBase>>             transfer_mg;
     MGLevelObject<std::shared_ptr<ManifoldTransferBase>>           point_transfer_mg;

@@ -370,8 +370,6 @@ inline po::options_description coarse_model_cli_options()
     d.add_options()
         ("metric", po::value<std::string>()->default_value("mass"),
             "metric for coarse model (none|frobenius|mass)")
-        ("metric-cond", po::value<std::string>()->default_value("none"),
-            "metric for coarse condition evaluation (none|frobenius|mass)")
         // ("metric-smooth", po::value<std::string>()->default_value("energy_adaptive"),
         //     "metric for smoother (energy_adaptive|mass|frobenius)")
         ("transport", po::value<std::string>()->default_value("mass"),
@@ -383,12 +381,10 @@ inline po::options_description coarse_model_cli_options()
 inline void apply_coarse_model_options(const po::variables_map& vm, CoarseModelOptions& options_cm)
 {
     const auto metric_str = upper(vm["metric"].as<std::string>());
-    const auto ccond_str  = upper(vm["metric-cond"].as<std::string>());
     const auto transp_str = upper(vm["transport"].as<std::string>());
     // const auto smooth_str = upper(vm["metric-smooth"].as<std::string>());
 
     options_cm.metric_t    = string_to_enum<MetricKind>(metric_str);
-    options_cm.ccond_t     = string_to_enum<MetricKind>(ccond_str);
     // options_cm.smooth_t    = string_to_enum<MetricKind>(smooth_str);
     options_cm.transport_t = string_to_enum<Transport>(transp_str);
 }
