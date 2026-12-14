@@ -199,8 +199,8 @@ void coarse_differential(const MatrixTypeM& M, const MatrixTypeA& A, const Vecto
  * coarse_eigen_residual().
  *
  * One solve with \f$ r \f$, which vanishes at the critical points of the coarse model: a relative tolerance of
- * @p M_inv bounds the error relative to the gradient. A solve with \f$ A \zeta - (\zeta^\top A \zeta) M \zeta \f$
- * and the correction term subtracted afterwards would not: that right-hand side does not vanish.
+ * @p M_inv bounds the error relative to the gradient. A solve with \f$ A \zeta - (\zeta^\top A \zeta) M \zeta \f$,
+ * which does not vanish there, with the correction term subtracted afterwards, has no such bound.
  */
 template <typename MatrixType, typename InverseMatrixType>
 void coarse_grad_mass(const MatrixType& M,

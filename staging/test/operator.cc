@@ -1,73 +1,59 @@
 /**
  * @file
- * @brief Checks the matrix form of the grid transfers, for Q1 elements on uniformly refined squares (coarse mesh
- * 2x2 cells, fine mesh 4x4 cells).
+ * @brief Checks the matrix form of the grid transfers between the meshes of two consecutive levels, for
+ * LinearTransferMG (used by main_coarse) and LinearTransfer (used by main_bench).
  *
- * - to_fine_mesh() (\f$ P \f$) evaluates the coarse function at the fine nodes. A fine node is a coarse node, an edge
- *   midpoint or a cell centre, so each row of \f$ P \f$ is \f$ [1] \f$, \f$ [\frac12, \frac12] \f$ or
- *   \f$ [\frac14, \frac14, \frac14, \frac14] \f$.
- * - to_coarse_mesh() (\f$ R \f$) evaluates the fine function at the coarse nodes. Each coarse node is a fine node, so
- *   each row of \f$ R \f$ is \f$ [1] \f$ (injection); in particular, \f$ R \neq P^\top \f$.
- * - Tfine() is \f$ P^\top \f$. Its row sums are up to \f$ 2^d \f$, those of \f$ R \f$ are 1, so the transports must
- *   not mix up the two restrictions.
- * - Galerkin identity \f$ P^\top M_h P = M_H \f$ for the consistent mass matrices (nested spaces, exact quadrature),
- *   which makes AdjointRestrictionTransport and AdjointDifferentialTransport coincide.
+ * Meshes, elements and constraints are those of GrossPitaevskiiPackage on \f$ [-1, 1]^d \f$: Q1 and Q2 in 2D and 3D,
+ * P1 and P2 with bubble on triangles, each with Neumann (no constraints) and homogeneous Dirichlet boundary
+ * conditions. \f$ P \f$ is to_fine_mesh(), \f$ R \f$ is to_coarse_mesh(), \f$ \varphi_j \f$ is the basis function of
+ * the coarse DoF \f$ j \f$, and a DoF is free if it is not constrained. The checks:
+ *
+ * - Column \f$ j \f$ of \f$ P \f$ holds the values of \f$ \varphi_j \f$ at the fine support points (the spaces are
+ *   nested), for free \f$ j \f$; rows of constrained fine DoFs are zero. The reference evaluates \f$ \varphi_j \f$ by
+ *   point location (FEFieldFunction), independently of the transfer code.
+ * - Without constraints, the rows of \f$ P \f$ sum to 1.
+ * - \f$ R \f$ is injection: a free row has a single entry 1, a constrained row is zero. \f$ R P = I \f$ on the free
+ *   DoFs then holds only if row \f$ i \f$ picks the fine DoF at the support point of the coarse DoF \f$ i \f$.
+ * - LinearTransferMG::Tfine() is \f$ P^\top \f$. Its rows sum to up to \f$ 2^d \f$ for Q1, those of \f$ R \f$ to 1.
+ * - \f$ P^\top M_h P = M_H \f$ on the free DoFs, which makes AdjointRestrictionTransport and
+ *   AdjointDifferentialTransport coincide. It needs a quadrature that is exact for products of two basis functions:
+ *   that of the runs, except for P2 with bubble (cubic bubble), for which the test uses QGaussSimplex(4).
+ *
+ * P2 with bubble is not checked with Dirichlet constraints: MGTwoLevelTransfer::reinit() (deal.II 9.7.1) aborts for
+ * FE_SimplexP_Bubbles if the coarse constraints are not empty.
  */
 #include "check.h"
 
 #include <rmo/fe/interpolate.h>
+#include <rmo/gpe/gpe.h>
 
+#include <deal.II/base/multithread_info.h>
 #include <deal.II/base/quadrature_lib.h>
-#include <deal.II/dofs/dof_handler.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
-#include <deal.II/lac/sparse_matrix.h>
-#include <deal.II/numerics/matrix_creator.h>
-#include <deal.II/fe/fe_q.h>
-#include <deal.II/grid/grid_generator.h>
-#include <deal.II/grid/tria.h>
 #include <deal.II/lac/full_matrix.h>
+#include <deal.II/lac/sparse_matrix.h>
 #include <deal.II/lac/vector.h>
+#include <deal.II/numerics/fe_field_function.h>
+#include <deal.II/numerics/matrix_creator.h>
+#include <deal.II/numerics/vector_tools.h>
 
-#include <algorithm>
+#include <cmath>
+#include <iostream>
 #include <string>
 #include <vector>
 
 using namespace rmo;
+using namespace rmo::gpe;
 using namespace rmo::test;
 using namespace dealii;
 
 namespace
 {
-constexpr int    dim = 2;
 constexpr double tol = 1e-12;
 
-//! Q1 DoFs on [-1, 1]^2, refined once (coarse) and twice (fine), without constraints.
-struct NestedMeshes
-{
-    NestedMeshes()
-    {
-        GridGenerator::hyper_cube(tria_coarse, -1.0, 1.0);
-        GridGenerator::hyper_cube(tria_fine, -1.0, 1.0);
-        tria_coarse.refine_global(1);
-        tria_fine.refine_global(2);
-
-        for (auto* dofs : {&dofs_coarse, &dofs_fine}) {
-            dofs->distribute_dofs(fe);
-            dofs->distribute_mg_dofs();  // required by LinearTransferMG
-        }
-        constraints_coarse.close();
-        constraints_fine.close();
-    }
-
-    // distribute_mg_dofs() requires this mesh smoothing flag
-    Triangulation<dim> tria_coarse{Triangulation<dim>::limit_level_difference_at_vertices};
-    Triangulation<dim> tria_fine{Triangulation<dim>::limit_level_difference_at_vertices};
-    const FE_Q<dim> fe{1};
-    DoFHandler<dim> dofs_coarse{tria_coarse};
-    DoFHandler<dim> dofs_fine{tria_fine};
-    AffineConstraints<double> constraints_coarse, constraints_fine;
-};
+//! Selection of the rows (or columns) of a matrix: row i is selected if entry i is true.
+using Mask = std::vector<bool>;
 
 using TransferMethod = void (LinearTransferBase::*)(const Vector<double>&, Vector<double>&) const;
 
@@ -89,6 +75,45 @@ FullMatrix<double> matrix_of(const LinearTransferBase& transfer, TransferMethod 
     return A;
 }
 
+//! Column j: the coarse basis function of DoF j, interpolated on the fine mesh by point evaluation.
+template <int dim>
+FullMatrix<double> interpolation_matrix(const GrossPitaevskiiPackage<dim>& coarse,
+                                        const GrossPitaevskiiPackage<dim>& fine)
+{
+    FullMatrix<double> A(fine.n_dofs(), coarse.n_dofs());
+    Vector<double> e_j(coarse.n_dofs()), col(fine.n_dofs());
+
+    for (unsigned j = 0; j < A.n(); j++) {
+        e_j    = 0.0;
+        e_j[j] = 1.0;
+        const Functions::FEFieldFunction<dim> phi_j(coarse.get_dofs(), e_j, coarse.get_mapping());
+        VectorTools::interpolate(fine.get_mapping(), fine.get_dofs(), phi_j, col);
+
+        for (unsigned i = 0; i < A.m(); i++) {
+            A(i, j) = col[i];
+        }
+    }
+    return A;
+}
+
+//! Consistent mass matrix of @p package with @p quadrature, without constraints.
+template <int dim>
+FullMatrix<double> mass_matrix(const GrossPitaevskiiPackage<dim>& package, const Quadrature<dim>& quadrature)
+{
+    const auto& dofs = package.get_dofs();
+    DynamicSparsityPattern dsp(dofs.n_dofs());
+    DoFTools::make_sparsity_pattern(dofs, dsp);
+    SparsityPattern sparsity;
+    sparsity.copy_from(dsp);
+
+    SparseMatrix<double> M(sparsity);
+    MatrixCreator::create_mass_matrix(package.get_mapping(), dofs, quadrature, M);
+
+    FullMatrix<double> F(dofs.n_dofs());
+    F.copy_from(M);
+    return F;
+}
+
 FullMatrix<double> transpose(const FullMatrix<double>& A)
 {
     FullMatrix<double> At(A.n(), A.m());
@@ -96,114 +121,176 @@ FullMatrix<double> transpose(const FullMatrix<double>& A)
     return At;
 }
 
-//! Largest entrywise difference of two matrices of equal size.
-double max_diff(const FullMatrix<double>& A, const FullMatrix<double>& B)
+FullMatrix<double> difference(const FullMatrix<double>& A, const FullMatrix<double>& B)
 {
-    AssertDimension(A.m(), B.m());
-    AssertDimension(A.n(), B.n());
-
-    double diff = 0.0;
-    for (unsigned i = 0; i < A.m(); i++) {
-        for (unsigned j = 0; j < A.n(); j++) {
-            diff = std::max(diff, std::abs(A(i, j) - B(i, j)));
-        }
-    }
-    return diff;
+    FullMatrix<double> D(A);
+    D.add(-1.0, B);
+    return D;
 }
 
-double max_row_sum(const FullMatrix<double>& A)
+//! Largest \f$ |A_{ij}| \f$ over the selected rows i and columns j; NaN if one of these entries is NaN.
+double max_abs(const FullMatrix<double>& A, const Mask& rows, const Mask& cols)
 {
-    double max_sum = 0.0;
-    for (unsigned i = 0; i < A.m(); i++) {
-        double sum = 0.0;
-        for (unsigned j = 0; j < A.n(); j++) {
-            sum += A(i, j);
-        }
-        max_sum = std::max(max_sum, sum);
-    }
-    return max_sum;
-}
+    AssertDimension(A.m(), rows.size());
+    AssertDimension(A.n(), cols.size());
 
-//! True if each row of @p A has @p n_nonzero entries equal to 1 / n_nonzero, for one of the given counts.
-bool rows_are_averages(const FullMatrix<double>& A, const std::vector<unsigned>& n_nonzero)
-{
+    double result = 0.0;
     for (unsigned i = 0; i < A.m(); i++) {
-        std::vector<double> row;
         for (unsigned j = 0; j < A.n(); j++) {
-            if (std::abs(A(i, j)) > tol) {
-                row.push_back(A(i, j));
+            if (rows[i] && cols[j]) {
+                result = max_or_nan(result, std::abs(A(i, j)));
             }
         }
-        const bool is_average = std::ranges::find(n_nonzero, row.size()) != n_nonzero.end()
-            && std::ranges::all_of(row, [&](double a) { return std::abs(a - 1.0 / row.size()) < tol; });
-        if (!is_average) {
-            return false;
-        }
     }
-    return true;
+    return result;
 }
 
-//! Consistent Q1 mass matrix, QGauss(2) is exact for products of Q1 functions on the (affine) cells.
-FullMatrix<double> mass_matrix(const DoFHandler<dim>& dofs)
+//! Largest \f$ |P_{ij} - (P_{ref})_{ij}| \f$ over the free coarse DoFs j, and largest \f$ |P_{ij}| \f$ over the
+//! constrained fine DoFs i.
+double error_interpolation(const FullMatrix<double>& P, const FullMatrix<double>& P_ref, const Mask& free_c,
+                           const Mask& constrained_f)
 {
-    DynamicSparsityPattern dsp(dofs.n_dofs());
-    DoFTools::make_sparsity_pattern(dofs, dsp);
-    SparsityPattern sparsity;
-    sparsity.copy_from(dsp);
-
-    SparseMatrix<double> M(sparsity);
-    MatrixCreator::create_mass_matrix(dofs, QGauss<dim>(2), M);
-
-    FullMatrix<double> F(dofs.n_dofs());
-    F.copy_from(M);
-    return F;
+    const Mask all_c(P.n(), true), all_f(P.m(), true);
+    return max_or_nan(max_abs(difference(P, P_ref), all_f, free_c), max_abs(P, constrained_f, all_c));
 }
 
-//! Galerkin product \f$ P^\top M P \f$.
-FullMatrix<double> galerkin(const FullMatrix<double>& P, const FullMatrix<double>& M)
+//! Largest deviation of a row sum of @p P from 1; NaN if one is NaN.
+double error_row_sums(const FullMatrix<double>& P)
 {
-    FullMatrix<double> G(P.n());
-    G.triple_product(M, P, P, true, false);
-    return G;
+    double result = 0.0;
+    for (unsigned i = 0; i < P.m(); i++) {
+        double sum = 0.0;
+        for (unsigned j = 0; j < P.n(); j++) {
+            sum += P(i, j);
+        }
+        result = max_or_nan(result, std::abs(sum - 1.0));
+    }
+    return result;
 }
 
-bool is_bilinear_interpolation(const FullMatrix<double>& P) { return rows_are_averages(P, {1, 2, 4}); }
-bool is_injection(const FullMatrix<double>& R) { return rows_are_averages(R, {1}); }
+//! Number of rows of @p R that do not have the form of an injection: a free row has a single nonzero entry, equal
+//! to 1, a constrained row is zero.
+unsigned n_rows_not_injection(const FullMatrix<double>& R, const Mask& free_c)
+{
+    unsigned n_bad = 0;
+    for (unsigned i = 0; i < R.m(); i++) {
+        unsigned n_nonzero = 0;
+        bool     is_one    = true;
+        for (unsigned j = 0; j < R.n(); j++) {
+            if (!(std::abs(R(i, j)) <= tol)) {  // NaN counts as nonzero
+                n_nonzero++;
+                is_one = is_one && std::abs(R(i, j) - 1.0) <= tol;
+            }
+        }
+        n_bad += n_nonzero != (free_c[i] ? 1u : 0u) || !is_one;
+    }
+    return n_bad;
+}
+
+//! Largest \f$ |(R P - I)_{ij}| \f$ over the free coarse DoFs i and j.
+double error_left_inverse(const FullMatrix<double>& R, const FullMatrix<double>& P, const Mask& free_c)
+{
+    FullMatrix<double> RP(R.m(), P.n());
+    R.mmult(RP, P);
+    for (unsigned i = 0; i < RP.m(); i++) {
+        RP(i, i) -= 1.0;
+    }
+    return max_abs(RP, free_c, free_c);
+}
+
+//! Checks that the errors of LinearTransfer and LinearTransferMG are at most tol (NaN fails).
+void check_both(CheckReport& report, double error, double error_mg, const std::string& name)
+{
+    report.check(error <= tol && error_mg <= tol, name,
+                 "max diff LinearTransfer " + sci(error) + ", LinearTransferMG " + sci(error_mg));
+}
+
+template <int dim>
+void check_transfers(CheckReport& report, MeshKind mesh, int degree, BoundaryCondition bc, unsigned n_levels,
+                     const std::string& name)
+{
+    GPE_Options options{};
+    options.dimension = dim;
+    options.degree    = degree;
+    options.radius    = 1.0;
+    options.bc        = bc;
+    options.mesh_kind = mesh;
+
+    const GrossPitaevskiiPackage<dim> coarse(options, n_levels);
+    const GrossPitaevskiiPackage<dim> fine(options, n_levels + 1);
+    const unsigned n_c = coarse.n_dofs();
+    const unsigned n_f = fine.n_dofs();
+
+    Mask free_c(n_c), constrained_f(n_f);
+    for (unsigned i = 0; i < n_c; i++) {
+        free_c[i] = !coarse.get_constraints().is_constrained(i);
+    }
+    for (unsigned i = 0; i < n_f; i++) {
+        constrained_f[i] = fine.get_constraints().is_constrained(i);
+    }
+
+    const fe::LinearTransfer<dim>   transfer(coarse.get_dofs(), fine.get_dofs(), coarse.get_constraints(),
+                                             fine.get_constraints());
+    const fe::LinearTransferMG<dim> transfer_mg(coarse.get_dofs(), fine.get_dofs(), coarse.get_constraints(),
+                                                fine.get_constraints());
+
+    const auto P     = matrix_of(transfer,    &LinearTransferBase::to_fine_mesh,   n_c, n_f);
+    const auto R     = matrix_of(transfer,    &LinearTransferBase::to_coarse_mesh, n_f, n_c);
+    const auto P_mg  = matrix_of(transfer_mg, &LinearTransferBase::to_fine_mesh,   n_c, n_f);
+    const auto R_mg  = matrix_of(transfer_mg, &LinearTransferBase::to_coarse_mesh, n_f, n_c);
+    const auto T_mg  = matrix_of(transfer_mg, &LinearTransferBase::Tfine,          n_f, n_c);
+    const auto P_ref = interpolation_matrix(coarse, fine);
+
+    check_both(report, error_interpolation(P, P_ref, free_c, constrained_f),
+               error_interpolation(P_mg, P_ref, free_c, constrained_f),
+               name + ": P is the interpolation of the coarse basis");
+
+    if (coarse.get_constraints().n_constraints() == 0) {
+        check_both(report, error_row_sums(P), error_row_sums(P_mg), name + ": rows of P sum to 1");
+    }
+
+    const unsigned n_bad = n_rows_not_injection(R, free_c), n_bad_mg = n_rows_not_injection(R_mg, free_c);
+    report.check(n_bad == 0 && n_bad_mg == 0, name + ": R is injection",
+                 "rows of another form: LinearTransfer " + std::to_string(n_bad) + ", LinearTransferMG "
+                     + std::to_string(n_bad_mg));
+
+    check_both(report, error_left_inverse(R, P, free_c), error_left_inverse(R_mg, P_mg, free_c),
+               name + ": R P = I on the free DoFs");
+
+    const double error_T = max_abs(difference(T_mg, transpose(P_mg)), Mask(n_c, true), Mask(n_f, true));
+    report.check(error_T <= tol, name + ": LinearTransferMG::Tfine is P^T", "max diff " + sci(error_T));
+
+    // The quadrature of the runs, except for P2 with bubble (see the file comment)
+    const Quadrature<dim> quadrature = (mesh == MeshKind::SIMPLEX && degree == 2)
+        ? Quadrature<dim>(QGaussSimplex<dim>(4)) : Quadrature<dim>(coarse.get_quadrature());
+    const auto M_c = mass_matrix(coarse, quadrature);
+    const auto M_f = mass_matrix(fine, quadrature);
+    FullMatrix<double> G(n_c);
+    G.triple_product(M_f, P_mg, P_mg, true, false);
+    const double error_G = max_abs(difference(G, M_c), free_c, free_c);
+    report.check(error_G <= tol, name + ": P^T M_h P = M_H on the free DoFs", "max diff " + sci(error_G));
+}
 
 } // namespace
 
 
 int main()
 {
+    std::cerr.setstate(std::ios::failbit);  // silence the mesh statistics of GrossPitaevskiiPackage
+    MultithreadInfo::set_thread_limit(1);   // the matrices are built from many small calls, threads only add overhead
+
     return run_tests([](CheckReport& report) {
-        const NestedMeshes m;
-        const fe::LinearTransfer<dim>   transfer(m.dofs_coarse, m.dofs_fine, m.constraints_coarse, m.constraints_fine);
-        const fe::LinearTransferMG<dim> transfer_mg(m.dofs_coarse, m.dofs_fine, m.constraints_coarse, m.constraints_fine);
-        const unsigned n_c = m.dofs_coarse.n_dofs();
-        const unsigned n_f = m.dofs_fine.n_dofs();
-
-        const auto P    = matrix_of(transfer,    &LinearTransferBase::to_fine_mesh,   n_c, n_f);
-        const auto R    = matrix_of(transfer,    &LinearTransferBase::to_coarse_mesh, n_f, n_c);
-        const auto P_mg = matrix_of(transfer_mg, &LinearTransferBase::to_fine_mesh,   n_c, n_f);
-        const auto R_mg = matrix_of(transfer_mg, &LinearTransferBase::to_coarse_mesh, n_f, n_c);
-        const auto T_mg = matrix_of(transfer_mg, &LinearTransferBase::Tfine,          n_f, n_c);
-        const auto P_t  = transpose(P);
-
-        report.check(is_bilinear_interpolation(P), "LinearTransfer::to_fine_mesh is bilinear interpolation");
-        report.check(is_bilinear_interpolation(P_mg), "LinearTransferMG::to_fine_mesh is bilinear interpolation");
-        report.check(max_diff(P, P_mg) < tol, "both prolongations agree", "max diff " + sci(max_diff(P, P_mg)));
-
-        report.check(is_injection(R), "LinearTransfer::to_coarse_mesh is injection");
-        report.check(is_injection(R_mg), "LinearTransferMG::to_coarse_mesh is injection");
-        report.check(max_diff(R, P_t) > 0.1, "to_coarse_mesh is not P^T");
-
-        report.check(max_diff(T_mg, P_t) < tol, "LinearTransferMG::Tfine is P^T", "max diff " + sci(max_diff(T_mg, P_t)));
-        report.info("largest row sums", "to_coarse_mesh " + std::to_string(max_row_sum(R))
-                                      + ", Tfine " + std::to_string(max_row_sum(T_mg)));
-
-        const auto M_c = mass_matrix(m.dofs_coarse);
-        const auto M_f = mass_matrix(m.dofs_fine);
-        const auto G   = galerkin(P_mg, M_f);
-        report.check(max_diff(G, M_c) < tol, "P^T M_h P = M_H (consistent mass)", "max diff " + sci(max_diff(G, M_c)));
+        for (const auto bc : {BoundaryCondition::NEUMANN, BoundaryCondition::DIRICHLET}) {
+            const std::string b = bc == BoundaryCondition::NEUMANN ? " Neumann" : " Dirichlet";
+            // Coarse meshes: 3 levels are 4 x 4 squares, 2 levels are 2 x 2 x 2 cubes or 32 triangles
+            check_transfers<2>(report, MeshKind::QUADRILATERAL, 1, bc, 3, "Q1 2D" + b);
+            check_transfers<2>(report, MeshKind::QUADRILATERAL, 2, bc, 3, "Q2 2D" + b);
+            check_transfers<3>(report, MeshKind::QUADRILATERAL, 1, bc, 2, "Q1 3D" + b);
+            check_transfers<3>(report, MeshKind::QUADRILATERAL, 2, bc, 2, "Q2 3D" + b);
+            check_transfers<2>(report, MeshKind::SIMPLEX, 1, bc, 2, "P1 2D" + b);
+            if (bc == BoundaryCondition::NEUMANN) {  // see the file comment
+                check_transfers<2>(report, MeshKind::SIMPLEX, 2, bc, 2, "P2-bubble 2D" + b);
+            }
+        }
     });
 }

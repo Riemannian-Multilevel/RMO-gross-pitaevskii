@@ -38,6 +38,8 @@ public:
     //! Operators \f$ M \f$, \f$ A(x) \f$ and their inverses, at the point of the last update().
     [[nodiscard]] const Functional<dim>& functional() const { return m_func; }
     [[nodiscard]] unsigned n_dofs() const { return m_func.n_dofs(); }
+    //! Degrees of freedom that the constraints leave free.
+    [[nodiscard]] unsigned n_unconstrained() const { return n_dofs() - m_constraints.n_constraints(); }
 
     //! Reassembles \f$ A(x) \f$; value and gradient of all problems are evaluated at this point.
     void update(const Vector<double>& x) { m_func.update(x); }
@@ -259,7 +261,8 @@ public:
     [[nodiscard]] virtual double value(const Vector<double>& x) const = 0;
     virtual void gradient(const Vector<double>& x, Vector<double>& g) const = 0;
 
-    //! Eigenvalue residual at @p x: \f$ r^\top v = \mathrm{D}f(x)[v] \f$ for tangent vectors \f$ v \f$ at @p x.
+    //! Eigenvalue residual at @p x: \f$ r^\top v = \mathrm{D}f(x)[v] \f$ for tangent vectors \f$ v \f$ at @p x, and
+    //! \f$ x^\top r = 0 \f$.
     [[nodiscard]] virtual Vector<double> residual(const Vector<double>& x) const = 0;
 
     //! Euclidean derivative at @p x: \f$ d^\top v = \mathrm{D}f(x)[v] \f$ for all \f$ v \f$, as
@@ -369,12 +372,15 @@ public:
         Gw.add(c, M_phi);
     }
 
-    //! \f$ R_\phi(v) \f$ for a random unit tangent vector \f$ v \f$ at \f$ \phi \f$, so that the point is near \f$ \phi \f$.
+    //! \f$ R_\phi(v) \f$ for a random tangent vector \f$ v \f$ at \f$ \phi \f$ with \f$ \|v\|_M = 1 \f$ in every
+    //! metric (norm 1 in the energy-adaptive metric is M-norm about 0.1): defects in the derivative of the correction
+    //! term grow with \f$ \|x - \phi\|_M \f$.
     void random_point(Vector<double>& x, DistributionBase<double>& dist) const override
     {
-        Vector<double> v(x.size());
+        Vector<double> v(x.size()), Mv(x.size());
         this->metric_kernels.random_tangent_vector(phi, v, dist);
-        v /= this->metric_kernels.metric().norm(v);
+        this->sphere.functional().get_M().vmult(Mv, v);
+        v /= std::sqrt(v * Mv);
         this->sphere.retract(phi, v, x);
     }
 

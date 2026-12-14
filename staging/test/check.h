@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <initializer_list>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -40,6 +42,18 @@ inline double max_or_nan(double acc, double e)
 inline double min_or_nan(double acc, double e)
 {
     return std::isnan(e) ? e : std::min(acc, e);
+}
+
+//! Throws if one of the options @p names is given on the command line (@p vm: a po::variables_map): a test registers
+//! it but does not use it.
+template <typename VariablesMap>
+void reject_given(const VariablesMap& vm, std::initializer_list<const char*> names)
+{
+    for (const char* name : names) {
+        if (vm.count(name) && !vm[name].defaulted()) {
+            throw std::invalid_argument(std::string("--") + name + " is not used by this test");
+        }
+    }
 }
 
 //! Prints one line per check and counts the failures.
