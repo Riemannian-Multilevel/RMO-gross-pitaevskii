@@ -33,8 +33,8 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent  # the source tree
 
-# --transport per transport token of the file names, for the metric mass; for frob, proj -> frobenius and
-# the others get the ending _frobenius
+# --transport per transport token of the file names, for the metric mass; for frob, proj -> projection_frobenius
+# and the others get the ending _frobenius
 TRANSPORTS = {"proj": "mass", "diff": "differential", "adj1": "adjoint_restriction", "adj2": "adjoint_differential"}
 METRICS = {"mass": "mass", "frob": "frobenius"}
 
@@ -120,10 +120,10 @@ def record_source(a, out):
 
 
 def transport_option(metric, transport):
-    """--transport for the tokens of the file names: for frob, proj -> frobenius and the others get the
-    ending _frobenius."""
+    """--transport for the tokens of the file names: for frob, proj -> projection_frobenius and the others get
+    the ending _frobenius."""
     if metric == "frob":
-        return "frobenius" if transport == "proj" else TRANSPORTS[transport] + "_frobenius"
+        return "projection_frobenius" if transport == "proj" else TRANSPORTS[transport] + "_frobenius"
     return TRANSPORTS[transport]
 
 
