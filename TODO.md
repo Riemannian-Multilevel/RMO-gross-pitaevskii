@@ -19,15 +19,12 @@
 - **Nested iteration.** Start the finest level from the prolonged solution of the coarser levels (as `main_bench`
   does) in `main_coarse`.
 - **Cheaper coarse condition.** In the M-metric, each coarse check solves with M_h (fine gradient), and with M_H
-  (restriction) for the transports `adjoint_restriction` and `adjoint_differential`. A lumped mass matrix for the
+  (restriction) for the adjoint transports. A lumped mass matrix for the
   condition norms would remove these solves (see `feat/mass-lumping`).
 - **Matrix-free operators** (deal.II `MatrixFree`) for A and M, also as the basis of a multigrid preconditioner.
 
 ## Code
 
-- **Adjoint transports.** `AdjointTransport` (`feat/metric-independence`) with K = G reproduces
-  `AdjointRestrictionTransport`, `AdjointDifferentialTransport`, `FrobeniusAdjointDifferentialTransport` and
-  `FrobeniusProjectionTransport`, which it could replace.
 - **Tolerance routing.** No test checks that `--tol-inner` reaches the solver with M and `--tol-inner-a` the one
   with A: build the functionals with one factory, and test with tolerances far apart (e.g. 1e-1 and 1e-10)
   that the solves with M take few and the solves with A many iterations (`PreconditionInverse::n_steps()`).

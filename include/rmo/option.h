@@ -270,7 +270,8 @@ BOOST_DESCRIBE_ENUM(InitialValue, CONSTANT, COSINE, RANDOM);
 BOOST_DESCRIBE_STRUCT(CoarseModelOptions, (),
     (metric_t, transport_t));
 BOOST_DESCRIBE_ENUM(Transport, FROBENIUS, MASS, DIFFERENTIAL, ADJOINT_RESTRICTION, ADJOINT_DIFFERENTIAL,
-                    ADJOINT_RESTRICTION_FROBENIUS, ADJOINT_DIFFERENTIAL_FROBENIUS, DIFFERENTIAL_FROBENIUS);
+                    ADJOINT_RESTRICTION_FROBENIUS, ADJOINT_DIFFERENTIAL_FROBENIUS, DIFFERENTIAL_FROBENIUS,
+                    PROJECTION_FROBENIUS);
 
 
 // ---------- GPE_Options ----------
@@ -374,7 +375,10 @@ inline po::options_description coarse_model_cli_options()
         //     "metric for smoother (energy_adaptive|mass|frobenius)")
         ("transport", po::value<std::string>()->default_value("mass"),
             "vector transport operator (frobenius|mass|differential|adjoint_restriction|adjoint_differential|"
-            "adjoint_restriction_frobenius|adjoint_differential_frobenius|differential_frobenius)");
+            "adjoint_restriction_frobenius|adjoint_differential_frobenius|differential_frobenius|"
+            "projection_frobenius); frobenius: same as adjoint_restriction_frobenius; projection_frobenius: mass with "
+            "the projections in the F-metric; *_frobenius: the prolongation projects in the F-metric; adjoint_*: the "
+            "restriction is the adjoint of the prolongation in --metric");
     return d;
 }
 

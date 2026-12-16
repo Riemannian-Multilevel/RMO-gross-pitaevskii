@@ -15,8 +15,8 @@
  * - \f$ R \f$ is injection: a free row has a single entry 1, a constrained row is zero. \f$ R P = I \f$ on the free
  *   DoFs then holds only if row \f$ i \f$ picks the fine DoF at the support point of the coarse DoF \f$ i \f$.
  * - LinearTransferMG::Tfine() is \f$ P^\top \f$. Its rows sum to up to \f$ 2^d \f$ for Q1, those of \f$ R \f$ to 1.
- * - \f$ P^\top M_h P = M_H \f$ on the free DoFs, which makes AdjointRestrictionTransport and
- *   AdjointDifferentialTransport coincide. It needs a quadrature that is exact for products of two basis functions:
+ * - \f$ P^\top M_h P = M_H \f$ on the free DoFs, which makes the adjoint transports with Prolongation::LINEAR and
+ *   DIFFERENTIAL coincide. It needs a quadrature that is exact for products of two basis functions:
  *   that of the runs, except for P2 with bubble (cubic bubble), for which the test uses QGaussSimplex(4).
  *
  * P2 with bubble is not checked with Dirichlet constraints: MGTwoLevelTransfer::reinit() (deal.II 9.7.1) aborts for

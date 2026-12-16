@@ -175,18 +175,21 @@ struct GPE_Options
                             // solves use SolverOptions::tol_inner
 };
 
+// Values of --transport (gpe/transport.h). _FROBENIUS: the prolongation projects in the F-metric, otherwise in the
+// M-metric. <G, L>: prolongation with the map L (Dp = Dp(y), Version III; I = I_H^h, Version V), restriction its
+// adjoint in the metric G of the coarse model, --metric. The others restrict by injection, which suits the M-gradient
+// but not the F-gradient (ProjectionTransport).
 enum class Transport
 {
-    FROBENIUS,            // Version IV  (orth. proj. Frobenius)
-    MASS,                 // Version IV  (orth. proj. Mass)
-    DIFFERENTIAL,         // Version VI  (Mixed)
-    ADJOINT_RESTRICTION,  // Version V
-    ADJOINT_DIFFERENTIAL, // Version III
-    ADJOINT_RESTRICTION_FROBENIUS,  // Frobenius-metric counterpart of ADJOINT_RESTRICTION, same as FROBENIUS
-    ADJOINT_DIFFERENTIAL_FROBENIUS, // Frobenius-metric counterpart of ADJOINT_DIFFERENTIAL
-    DIFFERENTIAL_FROBENIUS,         // Frobenius-metric counterpart of DIFFERENTIAL
-    // DIFFERENTIAL_MASS,
-    // ADJOINT_DIFFERENTIAL_MASS,
+    FROBENIUS,                      // same as ADJOINT_RESTRICTION_FROBENIUS
+    MASS,                           // ProjectionTransport<M>, Version IV
+    DIFFERENTIAL,                   // DifferentialTransport<M>: prolongation of Version III, restriction Pi^M Dr(x)
+    ADJOINT_RESTRICTION,            // MassAdjointTransport<G, I>; G = M: Version V
+    ADJOINT_DIFFERENTIAL,           // MassAdjointTransport<G, Dp>; G = M: Version III
+    ADJOINT_RESTRICTION_FROBENIUS,  // FrobeniusAdjointTransport<G, I>; G = F: Version V in the F-metric
+    ADJOINT_DIFFERENTIAL_FROBENIUS, // FrobeniusAdjointTransport<G, Dp>; G = F: Version III in the F-metric
+    DIFFERENTIAL_FROBENIUS,         // DifferentialTransport<F>
+    PROJECTION_FROBENIUS,           // ProjectionTransport<F>; with the F-metric model: Version IV in the F-metric
 };
 
 

@@ -176,7 +176,15 @@ Coarse model options:
                                         (frobenius|mass|differential|adjoint_re
                                         striction|adjoint_differential|adjoint_
                                         restriction_frobenius|adjoint_different
-                                        ial_frobenius|differential_frobenius)
+                                        ial_frobenius|differential_frobenius|pr
+                                        ojection_frobenius); frobenius: same as
+                                        adjoint_restriction_frobenius;
+                                        projection_frobenius: mass with the
+                                        projections in the F-metric;
+                                        *_frobenius: the prolongation projects
+                                        in the F-metric; adjoint_*: the
+                                        restriction is the adjoint of the
+                                        prolongation in --metric
 
 Output options:
   --output-bin arg                      write all iterates in binary format,
