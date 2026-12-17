@@ -10,10 +10,12 @@ which the residual first reaches a threshold (default 1e-8) for:
 for each metric (default: mass, frob) and each depth (default: 2,3,4,5). The
 output table lists, per depth, the mass-metric ($M$) and Frobenius-metric
 ($\\mathrm e$) times side by side, bolding the faster of the two, plus the
-percentage of CPU time gained relative to the single-level EARGD.
+percentage of CPU time gained relative to the single-level EARGD. The table
+has no caption: the manuscript writes it, since it states results that depend
+on the data.
 
 Run from the directory holding the .org files (or pass --data-dir):
-    python3 make_times_table.py --out times_gp.tex
+    python3 plot_times_table.py --out times_gp.tex
 """
 import argparse
 import sys
@@ -65,7 +67,8 @@ def time_to_residual(rows, threshold):
 
 
 def fmt_time(t):
-    return "--" if t is None else f"{round(t):d}"
+    """Seconds with one decimal, to resolve runs of a few seconds."""
+    return "--" if t is None else f"{t:.1f}"
 
 
 def fmt_pct(t, t_ref):
@@ -74,7 +77,7 @@ def fmt_pct(t, t_ref):
     return f"${round((t - t_ref) / t_ref * 100):d}\\%$"
 
 
-def build_table(sl_time, metric_times, depths, metrics, caption, label):
+def build_table(sl_time, metric_times, depths, metrics, label):
     """metric_times[metric][depth] -> time (or None). metrics has length 2
     (the two side-by-side sub-columns); the faster of each pair is bolded."""
     n = len(depths)
@@ -129,7 +132,7 @@ def build_table(sl_time, metric_times, depths, metrics, caption, label):
         \\tabularnewline
     \\end{{tabular}}}}
 
-    \\caption{{{caption}}}
+    % the caption goes here, in the manuscript
     \\label{{{label}}}
 \\end{{table}}
 """
@@ -177,21 +180,9 @@ def main():
             if t is None and not path.exists():
                 print(f"warning: {path.name} not found", file=sys.stderr)
             pct = fmt_pct(t, sl_time).replace("\\%$", "%").replace("$", "")
-            print(f"  {m:>4} depth{depth}     : {fmt_time(t):>4}   {pct}")
+            print(f"  {m:>4} depth{depth}     : {fmt_time(t):>6}   {pct}")
 
-    mantissa, exponent = f"{args.residual:.0e}".split("e")
-    prefix = "" if mantissa == "1" else mantissa + " \\cdot "
-    residual_tex = f"${prefix}10^{{{int(exponent)}}}$"
-
-    # Describes the table only: statements about which metric is faster depend on the data
-    caption = (
-        f"Gross--Pitaevskii model, $\\beta = {args.beta}$, transport \\texttt{{{args.operator}}}: "
-        f"CPU time [s] to reach a residual of {residual_tex} for the single-level EARGD and the "
-        "multilevel variants with the mass-metric ($M$) and the Frobenius-metric ($\\mathrm{e}$) coarse "
-        "model; the faster of the two is bold. Second row: change in CPU time relative to the "
-        "single-level EARGD.")
-
-    tex = build_table(sl_time, metric_times, args.depths, args.metrics, caption, args.label)
+    tex = build_table(sl_time, metric_times, args.depths, args.metrics, args.label)
     Path(args.out).write_text(tex)
     print(f"\nwrote {args.out}")
 
