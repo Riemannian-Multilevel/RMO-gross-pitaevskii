@@ -15,6 +15,8 @@
 
 #include <fmt/format.h>
 
+#include <stdexcept>
+
 using namespace dealii;
 using namespace rmo;
 using namespace rmo::gpe;
@@ -22,6 +24,38 @@ using namespace rmo::gpe;
 // -------------------------------------------------------------------------
 // Transfer Setup Helper
 // -------------------------------------------------------------------------
+//! The vector transport of --transport. The adjoint transports are adjoint in the metric G of the coarse model, set by
+//! --metric mass or frobenius: apply_coarse_model_options() rejects energy_adaptive, and none has no coarse model.
+template <typename Operator, typename InverseM>
+static std::shared_ptr<VectorTransportBase>
+vector_transport(const LinearTransferBase& transfer, const Operator& M_c, const Operator& M_f,
+                 const InverseM& M_inv_c, const CoarseModelOptions& options_cm)
+{
+    constexpr auto M = MetricKind::MASS;
+    constexpr auto F = MetricKind::FROBENIUS;
+    Assert(options_cm.metric_t == M || options_cm.metric_t == F, ExcMessage("--metric mass or frobenius"));
+    const bool mass_model = options_cm.metric_t == M;
+
+    switch (options_cm.transport_t) {
+        case Transport::MASS:
+            return std::make_shared<ProjectionTransport<M, Operator>>(transfer, M_c, M_f);
+        case Transport::FROBENIUS_PROJECTION:
+            return std::make_shared<ProjectionTransport<F, Operator>>(transfer, M_c, M_f);
+        case Transport::MASS_ADJOINT:
+            if (mass_model) {
+                return std::make_shared<MassAdjointTransport<M, Operator, InverseM>>(transfer, M_c, M_f, M_inv_c);
+            }
+            return std::make_shared<MassAdjointTransport<F, Operator, InverseM>>(transfer, M_c, M_f, M_inv_c);
+        case Transport::FROBENIUS:
+        case Transport::FROBENIUS_ADJOINT:
+            if (mass_model) {
+                return std::make_shared<FrobeniusAdjointTransport<M, Operator, InverseM>>(transfer, M_c, M_f, M_inv_c);
+            }
+            return std::make_shared<FrobeniusAdjointTransport<F, Operator, InverseM>>(transfer, M_c, M_f, M_inv_c);
+    }
+    throw std::invalid_argument("unknown --transport");
+}
+
 template <int dim, typename Operator, typename InverseM>
 static auto build_transfers(const DoFHandler<dim>& dofs_c, const DoFHandler<dim>& dofs_f,
                             const AffineConstraints<double>& constr_c, const AffineConstraints<double>& constr_f,
@@ -33,38 +67,9 @@ static auto build_transfers(const DoFHandler<dim>& dofs_c, const DoFHandler<dim>
 
     std::shared_ptr<ManifoldTransferBase> point_transfer = std::make_shared<ManifoldTransfer<Operator>>(
         *transfer, M_c, M_f);
-    std::shared_ptr<VectorTransportBase> vector_transport;
 
-    // TODO: include other operators
-    if (options_cm.transport_t == Transport::FROBENIUS) {
-        vector_transport = std::make_shared<FrobeniusProjectionTransport<Operator>>(*transfer, M_c, M_f);
-    }
-    else if (options_cm.transport_t == Transport::MASS) {
-        vector_transport = std::make_shared<MassProjectionTransport<Operator>>(*transfer, M_c, M_f);
-    }
-    else if (options_cm.transport_t == Transport::DIFFERENTIAL) {
-        vector_transport = std::make_shared<DifferentialTransport<Operator>>(*point_transfer, M_c, M_f);
-    }
-    else if (options_cm.transport_t == Transport::ADJOINT_RESTRICTION) {
-        vector_transport = std::make_shared<AdjointRestrictionTransport<Operator, InverseM>>(*transfer, M_c, M_f, M_inv_c);
-    }
-    else if (options_cm.transport_t == Transport::ADJOINT_DIFFERENTIAL) {
-        vector_transport = std::make_shared<AdjointDifferentialTransport<Operator, InverseM>>(*transfer, *point_transfer, M_c, M_f, M_inv_c);
-    }
-    else if (options_cm.transport_t == Transport::ADJOINT_RESTRICTION_FROBENIUS) {
-        vector_transport = std::make_shared<FrobeniusAdjointRestrictionTransport<Operator>>(*transfer, M_c, M_f);
-    }
-    else if (options_cm.transport_t == Transport::ADJOINT_DIFFERENTIAL_FROBENIUS) {
-        vector_transport = std::make_shared<FrobeniusAdjointDifferentialTransport<Operator>>(*transfer, *point_transfer, M_c, M_f);
-    }
-    else if (options_cm.transport_t == Transport::DIFFERENTIAL_FROBENIUS) {
-        vector_transport = std::make_shared<FrobeniusDifferentialTransport<Operator>>(*point_transfer, M_c, M_f);
-    }
-    else {
-        std::abort();
-    }
-
-    return std::make_tuple(transfer, point_transfer, vector_transport);
+    return std::make_tuple(transfer, point_transfer,
+                           vector_transport(*transfer, M_c, M_f, M_inv_c, options_cm));
 }
 
 

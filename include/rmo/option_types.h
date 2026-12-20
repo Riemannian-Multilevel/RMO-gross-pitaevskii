@@ -175,18 +175,14 @@ struct GPE_Options
                             // solves use SolverOptions::tol_inner
 };
 
+// Values of --transport, see gpe/transport.h
 enum class Transport
 {
-    FROBENIUS,            // Version IV  (orth. proj. Frobenius)
-    MASS,                 // Version IV  (orth. proj. Mass)
-    DIFFERENTIAL,         // Version VI  (Mixed)
-    ADJOINT_RESTRICTION,  // Version V
-    ADJOINT_DIFFERENTIAL, // Version III
-    ADJOINT_RESTRICTION_FROBENIUS,  // Frobenius-metric counterpart of ADJOINT_RESTRICTION, same as FROBENIUS
-    ADJOINT_DIFFERENTIAL_FROBENIUS, // Frobenius-metric counterpart of ADJOINT_DIFFERENTIAL
-    DIFFERENTIAL_FROBENIUS,         // Frobenius-metric counterpart of DIFFERENTIAL
-    // DIFFERENTIAL_MASS,
-    // ADJOINT_DIFFERENTIAL_MASS,
+    FROBENIUS,            // same as FROBENIUS_ADJOINT
+    MASS,                 // ProjectionTransport<M>
+    MASS_ADJOINT,         // MassAdjointTransport<G>, G = --metric
+    FROBENIUS_ADJOINT,    // FrobeniusAdjointTransport<G>, G = --metric
+    FROBENIUS_PROJECTION, // ProjectionTransport<F>
 };
 
 

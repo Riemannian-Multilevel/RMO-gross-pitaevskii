@@ -173,10 +173,15 @@ Coarse model options:
   --metric arg (=mass)                  metric for coarse model
                                         (none|frobenius|mass)
   --transport arg (=mass)               vector transport operator
-                                        (frobenius|mass|differential|adjoint_re
-                                        striction|adjoint_differential|adjoint_
-                                        restriction_frobenius|adjoint_different
-                                        ial_frobenius|differential_frobenius)
+                                        (frobenius|mass|mass_adjoint|frobenius_
+                                        adjoint|frobenius_projection);
+                                        frobenius: same as frobenius_adjoint;
+                                        frobenius_projection: mass with the
+                                        projections in the F-metric;
+                                        frobenius*: the prolongation projects
+                                        in the F-metric; *_adjoint: the
+                                        restriction is the adjoint of the
+                                        prolongation in --metric
 
 Output options:
   --output-bin arg                      write all iterates in binary format,

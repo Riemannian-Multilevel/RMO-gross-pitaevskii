@@ -301,7 +301,9 @@ private:
  * @brief Mesh, finite element, mapping, quadrature and DoFs of a problem, and factory of its systems.
  *
  * Quadrilateral meshes use `FE_Q(p)` with `MappingQ1` and `QGauss(p + 1)`; simplex meshes use `FE_SimplexP(1)`,
- * or `FE_SimplexP_Bubbles(p)` for \f$ p > 1 \f$, with a linear `MappingFE` and `QGaussSimplex(p + 1)`.
+ * or `FE_SimplexP_Bubbles(p)` for \f$ p > 1 \f$, with a linear `MappingFE` and `QGaussSimplex(p + 1)`. For
+ * `FE_SimplexP_Bubbles(2)`, whose basis functions are cubic, this under-integrates the mass matrix: the products of
+ * two basis functions have degree 6, and `QGaussSimplex(3)` is exact up to degree 5.
  */
 template <int dim>
 class GrossPitaevskiiPackage

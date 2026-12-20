@@ -55,7 +55,6 @@ protected:
 class VectorTransportBase
 {
 public:
-    static constexpr auto id = "";
     virtual ~VectorTransportBase() = default;
 
     /**

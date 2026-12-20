@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a LaTeX CPU-time comparison table from FAS/EARGD convergence logs.
 
-For a fixed transport operator (default adj2), read the elapsed (CPU) time at
+For a fixed transport operator (default adj), read the elapsed (CPU) time at
 which the residual first reaches a threshold (default 1e-8) for:
 
   * the single-level reference   sl_b<beta>_l<level>_<suffix>.org
@@ -142,7 +142,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data-dir", default=".", help="directory with the .org logs (default: .)")
-    p.add_argument("--operator", default="adj2", help="transport operator token (default: adj2)")
+    p.add_argument("--operator", default="adj", help="transport operator token (default: adj)")
     p.add_argument("--residual", type=float, default=1e-8,
                    help="residual threshold whose crossing time is compared (default: 1e-8)")
     p.add_argument("--metrics", nargs="+", default=["mass", "frob"],

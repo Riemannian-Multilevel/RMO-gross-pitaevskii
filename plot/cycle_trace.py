@@ -25,7 +25,7 @@ Requirements: the columns iter and level, and the rows of all levels in one tabl
 written (--simple-table). Other columns are used if present. A log of the finest level only is printed
 without the descents.
 
-    python3 cycle_trace.py runs/latest/rep1/ml_mass_adj2_b1000_l11_depth4_optical_lattice.org
+    python3 cycle_trace.py runs/latest/rep1/ml_mass_adj_b1000_l11_depth4_optical_lattice.org
     python3 cycle_trace.py log.org --max-level-rows 2 --kappa 0.5 --eps 2e-8
 """
 import argparse

@@ -269,8 +269,7 @@ BOOST_DESCRIBE_ENUM(Potential, ZERO, CONSTANT, SQUARE, OPTICAL_LATTICE, EXPRESSI
 BOOST_DESCRIBE_ENUM(InitialValue, CONSTANT, COSINE, RANDOM);
 BOOST_DESCRIBE_STRUCT(CoarseModelOptions, (),
     (metric_t, transport_t));
-BOOST_DESCRIBE_ENUM(Transport, FROBENIUS, MASS, DIFFERENTIAL, ADJOINT_RESTRICTION, ADJOINT_DIFFERENTIAL,
-                    ADJOINT_RESTRICTION_FROBENIUS, ADJOINT_DIFFERENTIAL_FROBENIUS, DIFFERENTIAL_FROBENIUS);
+BOOST_DESCRIBE_ENUM(Transport, FROBENIUS, MASS, MASS_ADJOINT, FROBENIUS_ADJOINT, FROBENIUS_PROJECTION);
 
 
 // ---------- GPE_Options ----------
@@ -373,8 +372,10 @@ inline po::options_description coarse_model_cli_options()
         // ("metric-smooth", po::value<std::string>()->default_value("energy_adaptive"),
         //     "metric for smoother (energy_adaptive|mass|frobenius)")
         ("transport", po::value<std::string>()->default_value("mass"),
-            "vector transport operator (frobenius|mass|differential|adjoint_restriction|adjoint_differential|"
-            "adjoint_restriction_frobenius|adjoint_differential_frobenius|differential_frobenius)");
+            "vector transport operator (frobenius|mass|mass_adjoint|frobenius_adjoint|frobenius_projection); "
+            "frobenius: same as frobenius_adjoint; frobenius_projection: mass with the projections in the F-metric; "
+            "frobenius*: the prolongation projects in the F-metric; *_adjoint: the restriction is the adjoint of the "
+            "prolongation in --metric");
     return d;
 }
 
@@ -385,6 +386,10 @@ inline void apply_coarse_model_options(const po::variables_map& vm, CoarseModelO
     // const auto smooth_str = upper(vm["metric-smooth"].as<std::string>());
 
     options_cm.metric_t    = string_to_enum<MetricKind>(metric_str);
+    if (options_cm.metric_t == MetricKind::ENERGY_ADAPTIVE) {
+        throw std::invalid_argument("--metric " + vm["metric"].as<std::string>()
+                                    + " is not supported for the coarse model");
+    }
     // options_cm.smooth_t    = string_to_enum<MetricKind>(smooth_str);
     options_cm.transport_t = string_to_enum<Transport>(transp_str);
 }

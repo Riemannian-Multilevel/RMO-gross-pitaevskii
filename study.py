@@ -35,9 +35,9 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent  # the source tree
 
-# --transport per transport token of the file names, for the metric mass; for frob, proj -> frobenius and
-# the others get the ending _frobenius
-TRANSPORTS = {"proj": "mass", "diff": "differential", "adj1": "adjoint_restriction", "adj2": "adjoint_differential"}
+# --transport per transport token and metric token of the file names: proj Version IV, adj Version III
+TRANSPORTS = {"proj": {"mass": "mass", "frob": "frobenius_projection"},
+              "adj": {"mass": "mass_adjoint", "frob": "frobenius_adjoint"}}
 METRICS = {"mass": "mass", "frob": "frobenius"}
 
 DRY_RUN = False  # --dry-run: run() prints the commands without running them
@@ -81,7 +81,7 @@ def parse_args():
     p.add_argument("--beta-range", nargs="+", default=["1000"])
     p.add_argument("--iter-range", nargs="+", default=["150"], help="--max-iter of the multilevel runs, one per beta")
     p.add_argument("--metrics", nargs="+", choices=METRICS, default=["mass", "frob"])
-    p.add_argument("--transports", nargs="+", choices=TRANSPORTS, default=["proj", "diff", "adj1", "adj2"])
+    p.add_argument("--transports", nargs="+", choices=TRANSPORTS, default=["proj", "adj"])
     p.add_argument("--depths", nargs="+", default=[2, 3, 4, 5], type=int, help="numbers of levels")
     p.add_argument("--kappa", default="0.5")
     p.add_argument("--eps", default="2e-8")
@@ -129,14 +129,6 @@ def record_source(a, out):
     (out / "dirty.patch").write_text(git("diff"))
 
 
-def transport_option(metric, transport):
-    """--transport for the tokens of the file names: for frob, proj -> frobenius and the others get the
-    ending _frobenius."""
-    if metric == "frob":
-        return "frobenius" if transport == "proj" else TRANSPORTS[transport] + "_frobenius"
-    return TRANSPORTS[transport]
-
-
 def runs(a, binary):
     """The runs of one repetition, in the order of the study: (file name, command)."""
     common = [binary, "--potential", a.potential, "--boundary", a.boundary, "--radius", a.radius]
@@ -163,7 +155,7 @@ def runs(a, binary):
                     yield (f"ml_{metric}_{transport}_b{beta}_l{L}_depth{depth}_{a.potential}.org",
                            common + coarse + ["--kappa", a.kappa, "--eps", a.eps, "--multilevel", levels,
                                      "--max-iter", iters, "--tol-residual", a.tol_res, "--beta", beta,
-                                     "--metric", METRICS[metric], "--transport", transport_option(metric, transport)])
+                                     "--metric", METRICS[metric], "--transport", TRANSPORTS[transport][metric]])
 
 
 def link_latest(out):

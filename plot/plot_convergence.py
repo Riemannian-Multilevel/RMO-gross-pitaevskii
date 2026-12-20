@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Generates Figures 7-9 of the manuscript (Gross--Pitaevskii, optical
-lattice) from FAS/EARGD convergence logs (dealii org-mode tables written by
-cycle_finalize()/gradient_descent(), see include/gpe/ropt/{descent,solver}.h
-and include/gpe/main/fas.h).
+lattice) from FAS/EARGD convergence logs (deal.II org-mode tables written by
+the observers of include/rmo/ropt/observer_table.h).
 
 Expected input files (default --data-dir is the current directory):
     sl_b<beta>_l<level>_<suffix>.org
@@ -10,12 +9,17 @@ Expected input files (default --data-dir is the current directory):
 
 where <metric> is the --metric token (mass or frob; default: mass).
 
-Figure 7 (residual vs. iteration | CPU time) compares transport operator
-variants at one depth (--fig7-depth, default 4; with another depth N the file
-is fig7_<N>level_<metric>). Figures 8 (vs. iteration) and 9 (vs. CPU time)
-show energy error | residual for single-level EARGD against multilevel EARGD
-at increasing depth (--depths), for one fixed transport operator (--operator,
-default "adj2", i.e. Version III).
+Figure 7 (residual vs. iteration | CPU time) compares the transport operators
+Version III (--operator) and Version IV (proj) at one depth (--fig7-depth,
+default 4; with another depth N the file is fig7_<N>level_<metric>). Figures 8
+(vs. iteration) and 9 (vs. CPU time) show energy error | residual for
+single-level EARGD against multilevel EARGD at increasing depth (--depths), for
+one fixed transport operator (--operator, default "adj", i.e. Version III).
+
+In the studies of 2026-11-27 to 2026-12-03, ml_frob_proj_* ran --transport
+frobenius, then the F-adjoint transport, not Version IV: its rows equal those
+of ml_frob_adj1_*, and the F-metric figure 7 labels it wrongly. From 2026-12-16
+on, ml_frob_proj_* is Version IV.
 
 With --format pdf (default) or tex, each figure is written as an \\input-able
 pgfplots tikzpicture fig<N>_<metric>.tex in the style of the manuscript's
@@ -32,7 +36,7 @@ Run from the directory containing the .org files:
 
 Or point at them explicitly, and plot the Frobenius family instead of mass:
     python3 plot/plot_convergence.py --data-dir cmake-build-release-deal.ii \\
-        --metric frob --operator adj1 --out-dir figures
+        --metric frob --out-dir figures
 """
 import argparse
 import shutil
@@ -57,6 +61,14 @@ def fig7_name(figure, args):
     <figure>_<N>level_<metric> for another --fig7-depth N."""
     levels = "" if args.fig7_depth == 4 else f"{args.fig7_depth}level_"
     return f"{figure}_{levels}{args.metric}"
+
+
+def fig7_logs(args, ml_path):
+    """Series of figure 7: Version III (--operator) and Version IV at the depth --fig7-depth."""
+    return [
+        (ml_path(args.operator, args.fig7_depth), "adj", "Version III"),
+        (ml_path("proj", args.fig7_depth), "proj", "Version IV"),
+    ]
 
 
 def logs_exist(figure, series):
@@ -223,10 +235,8 @@ def build_figure(series, xcol, ycol, ylabel, xlabel, out_path, energy_ref=None, 
 # \definecolor names from the manuscript preamble (see TIKZ_PREAMBLE).
 TIKZ_STYLES = {
     # figure 7: transport operators
-    "adj2":   ("unia-purple", "square*",   ""),
+    "adj":    ("unia-purple", "square*",   ""),
     "proj":   ("cpl1",        "diamond*",  ""),
-    "adj1":   ("cpl4",        "triangle*", ""),
-    "diff":   ("cpl2",        "*",         ""),
     # figures 8/9: depth scaling
     "sl":     ("cpl6",        "x",         ""),
     "depth2": ("cpl4",        "diamond*",  ""),
@@ -368,9 +378,10 @@ def main():
                         help="metric token in the multilevel filenames, i.e. the family "
                              "ml_<metric>_*.org (typically mass or frob; default: mass). Does "
                              "not affect the single-level reference sl_*.org.")
-    parser.add_argument("--operator", default="adj2",
-                        help="transport operator used for the depth2/3/4 series in figure 8 "
-                             "(one of: adj1, adj2, diff, diff_gal, proj, proj_gal; default: adj2)")
+    parser.add_argument("--operator", default="adj",
+                        help="transport token of the multilevel filenames for Version III in figure 7 and for "
+                             "the multilevel series of figures 8 and 9: adj for studies of study.py, adj2 for "
+                             "older ones (default: adj)")
     parser.add_argument("--format", default="pdf", choices=["pdf", "tex", "png"],
                         help="output format: pdf (pgfplots .tex in the manuscript's Figure 7-9 "
                              "format, compiled with pdflatex), tex (the pgfplots .tex only), or png "
@@ -421,11 +432,7 @@ def main():
     # residual vs. iterations (left) and CPU time (right). As in the
     # manuscript, no coarse-step markers and a marker on every iterate.
     # -------------------------------------------------------------------
-    fig7_series = [
-        (ml_path("adj2", args.fig7_depth), "adj2", "Version III"),
-        (ml_path("proj", args.fig7_depth), "proj", "Version IV"),
-        (ml_path("adj1", args.fig7_depth), "adj1", "Version V"),
-    ]
+    fig7_series = fig7_logs(args, ml_path)
     made = 0
     if logs_exist("figure 7", fig7_series):
         ymin7 = args.fig7_residual_ymin
@@ -478,11 +485,7 @@ def main_matplotlib(args, out_dir, sl_path, ml_path):
     # -------------------------------------------------------------------
     # Figure 7: transport-operator comparison at the depth --fig7-depth.
     # -------------------------------------------------------------------
-    fig7_series = [
-        (ml_path("adj2", args.fig7_depth), "adj2", "Version III"),
-        (ml_path("proj", args.fig7_depth), "proj", "Version IV"),
-        (ml_path("adj1", args.fig7_depth), "adj1", "Version V"),
-    ]
+    fig7_series = fig7_logs(args, ml_path)
 
     made = 0
     if logs_exist("figure 7", fig7_series):
