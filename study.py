@@ -10,7 +10,8 @@
   study    REPS repetitions of all runs in OUT/rep<k>/, with the source state (commit.txt, dirty.txt,
            dirty.patch), the parameters (params.txt) and the binary used (main_coarse). Every study gets a
            new directory runs/l<level>_<potential>_<date>_<time>_<commit>, with -dirty after the commit if
-           tracked files have uncommitted changes; runs/latest links to the last one.
+           tracked files have uncommitted changes; runs/latest links to the last one. Every run uses
+           --threads threads (default 1).
   median   plot/median_tables.py: tables with the median CPU time over the repetitions in OUT/
   figures  plot/plot_convergence.py: Figures 7-9 per beta and metric in OUT/figures/b<beta>/; a figure
            without its tables is skipped
@@ -25,6 +26,7 @@ Pass the same parameters to median and figures.
 import argparse
 import contextlib
 import datetime
+import os
 import shlex
 import shutil
 import subprocess
@@ -33,9 +35,9 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent  # the source tree
 
-# --transport per transport token of the file names, for the metric mass; for frob, proj -> frobenius and
-# the others get the ending _frobenius
-TRANSPORTS = {"proj": "mass", "diff": "differential", "adj1": "adjoint_restriction", "adj2": "adjoint_differential"}
+# --transport per transport token and metric token of the file names: proj Version IV, adj Version III
+TRANSPORTS = {"proj": {"mass": "mass", "frob": "frobenius_projection"},
+              "adj": {"mass": "mass_adjoint", "frob": "frobenius_adjoint"}}
 METRICS = {"mass": "mass", "frob": "frobenius"}
 
 DRY_RUN = False  # --dry-run: run() prints the commands without running them
@@ -45,16 +47,19 @@ def fail(message):
     sys.exit(f"error: {message}")
 
 
-def run(argv, stdout=None):
+def run(argv, stdout=None, env=None):
     """Prints the command like `set -x`, runs it with the output to the file stdout (if given) and stops the
-    study if it fails. With --dry-run only prints the command."""
+    study if it fails. env: environment variables set for the command, printed in front of it. With --dry-run
+    only prints the command."""
     argv = [str(a) for a in argv]
+    env = env or {}
+    assignments = "".join(f"{name}={shlex.quote(value)} " for name, value in env.items())
     redirect = f" > {shlex.quote(str(stdout))}" if stdout else ""
-    print("+", shlex.join(argv) + redirect, flush=True)
+    print("+", assignments + shlex.join(argv) + redirect, flush=True)
     if DRY_RUN:
         return
     with (open(stdout, "w") if stdout else contextlib.nullcontext()) as f:
-        if subprocess.run(argv, stdout=f).returncode != 0:
+        if subprocess.run(argv, stdout=f, env={**os.environ, **env}).returncode != 0:
             fail(f"{shlex.join(argv)} failed")
 
 
@@ -70,10 +75,13 @@ def parse_args():
     p.add_argument("--out", type=Path, help="study directory; default: a new one for all/study, else runs/latest")
     p.add_argument("--argv0", default="./main_coarse")
     p.add_argument("--reps", default=3, type=int, help="repetitions of every run")
+    p.add_argument("--threads", default=1, type=int,
+                   help="threads of every run (DEAL_II_NUM_THREADS); 0: all cores. The CPU time is the sum over "
+                        "the threads (default: 1)")
     p.add_argument("--beta-range", nargs="+", default=["1000"])
     p.add_argument("--iter-range", nargs="+", default=["150"], help="--max-iter of the multilevel runs, one per beta")
     p.add_argument("--metrics", nargs="+", choices=METRICS, default=["mass", "frob"])
-    p.add_argument("--transports", nargs="+", choices=TRANSPORTS, default=["proj", "diff", "adj1", "adj2"])
+    p.add_argument("--transports", nargs="+", choices=TRANSPORTS, default=["proj", "adj"])
     p.add_argument("--depths", nargs="+", default=[2, 3, 4, 5], type=int, help="numbers of levels")
     p.add_argument("--kappa", default="0.5")
     p.add_argument("--eps", default="2e-8")
@@ -92,6 +100,8 @@ def parse_args():
 
     if a.reps < 1:
         p.error("--reps must be a positive integer")
+    if a.threads < 0:
+        p.error("--threads must be 0 (all cores) or a positive integer")
     if len(a.beta_range) != len(a.iter_range):
         p.error("--beta-range and --iter-range differ in length")
     return a
@@ -117,14 +127,6 @@ def record_source(a, out):
     (out / "commit.txt").write_text(git("rev-parse", "HEAD"))
     (out / "dirty.txt").write_text(git("status", "--short"))
     (out / "dirty.patch").write_text(git("diff"))
-
-
-def transport_option(metric, transport):
-    """--transport for the tokens of the file names: for frob, proj -> frobenius and the others get the
-    ending _frobenius."""
-    if metric == "frob":
-        return "frobenius" if transport == "proj" else TRANSPORTS[transport] + "_frobenius"
-    return TRANSPORTS[transport]
 
 
 def runs(a, binary):
@@ -153,7 +155,7 @@ def runs(a, binary):
                     yield (f"ml_{metric}_{transport}_b{beta}_l{L}_depth{depth}_{a.potential}.org",
                            common + coarse + ["--kappa", a.kappa, "--eps", a.eps, "--multilevel", levels,
                                      "--max-iter", iters, "--tol-residual", a.tol_res, "--beta", beta,
-                                     "--metric", METRICS[metric], "--transport", transport_option(metric, transport)])
+                                     "--metric", METRICS[metric], "--transport", TRANSPORTS[transport][metric]])
 
 
 def link_latest(out):
@@ -178,6 +180,10 @@ def study(a, out):
         record_source(a, out)
         shutil.copy2(a.argv0, binary)
 
+    # deal.II takes the number of threads from DEAL_II_NUM_THREADS and uses all cores without it
+    os.environ.pop("DEAL_II_NUM_THREADS", None)
+    env = {"DEAL_II_NUM_THREADS": str(a.threads)} if a.threads > 0 else {}
+
     total = a.reps * len(list(runs(a, binary)))
     count = 0
     for rep in range(1, a.reps + 1):
@@ -187,7 +193,7 @@ def study(a, out):
         for name, argv in runs(a, binary):
             count += 1
             print(f"[{count}/{total}]", flush=True)
-            run(argv, stdout=rep_dir / name)
+            run(argv, stdout=rep_dir / name, env=env)
 
     if DRY_RUN:
         return

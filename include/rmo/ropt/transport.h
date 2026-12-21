@@ -36,6 +36,11 @@ public:
         throw dealii::ExcNotImplemented("Differential not implemented for manifold transfer");
     }
 
+    virtual void diff_prolongation_transpose(const Vector<double>&, const Vector<double>&, Vector<double>&) const
+    {
+        throw dealii::ExcNotImplemented("Transpose of the differential not implemented for manifold transfer");
+    }
+
     // Dimension
     [[nodiscard]] unsigned n_fine() const { return transfer.n_fine(); }
     [[nodiscard]] unsigned n_coarse() const { return transfer.n_coarse(); }
@@ -50,7 +55,6 @@ protected:
 class VectorTransportBase
 {
 public:
-    static constexpr auto id = "";
     virtual ~VectorTransportBase() = default;
 
     /**

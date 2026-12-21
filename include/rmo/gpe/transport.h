@@ -5,6 +5,7 @@
 #include <rmo/gpe/metric.h>
 
 #include <rmo/ropt/transport.h>
+#include <rmo/option_types.h>
 
 /**
  * @file
@@ -14,27 +15,61 @@
  * Notation: \f$ x \in \mathcal{S}_h \f$ is the fine and \f$ y \in \mathcal{S}_H \f$ the coarse point (arguments
  * `x_fine`, `y_coarse`); \f$ I_H^h \f$ and \f$ I_h^H \f$ are the prolongation and restriction of the
  * LinearTransferBase, \f$ \Pi^M \f$ and \f$ \Pi^F \f$ the \f$ M \f$- and F-orthogonal projections onto the tangent
- * space at the subscripted point (namespace metric), and \f$ \tilde y = I_H^h y \f$, \f$ n = \|\tilde y\|_{M_h} \f$.
+ * space at the subscripted point (metric::mass::project_onto_tangent_space(),
+ * metric::frobenius::project_onto_tangent_space()). The Versions are those of the paper, section
+ * "Gross--Pitaevskii problem", "Vector transfer operators", where \f$ x \f$ is \f$ \phi \f$, \f$ y \f$ is
+ * \f$ \psi \f$, the F-metric is the Euclidean metric \f$ e \f$, and \f$ \mathcal{P} \f$, \f$ \mathcal{R} \f$ are
+ * \f$ P^\phi_\psi \f$, \f$ R^\psi_\phi \f$.
  *
- * A vector transport maps \f$ \mathcal{P}: T_y \mathcal{S}_H \to T_x \mathcal{S}_h \f$ (vector_prolongation()) and
- * \f$ \mathcal{R}: T_x \mathcal{S}_h \to T_y \mathcal{S}_H \f$ (vector_restriction()):
- * - MassProjectionTransport: \f$ \mathcal{P} v = \Pi^M_x I_H^h v \f$, \f$ \mathcal{R} v = \Pi^M_y I_h^H v \f$;
- * - FrobeniusProjectionTransport (= FrobeniusAdjointRestrictionTransport): \f$ \mathcal{P} v = \Pi^F_x I_H^h v \f$,
- *   \f$ \mathcal{R} v = \Pi^F_y (I_H^h)^\top v \f$;
- * - DifferentialTransport: \f$ \mathcal{P} v = \Pi^M_x \mathrm{D}p(y)[v] \f$, \f$ \mathcal{R} v = \Pi^M_y \mathrm{D}r(x)[v] \f$
- *   (FrobeniusDifferentialTransport: with \f$ \Pi^F \f$);
- * - AdjointRestrictionTransport: \f$ \mathcal{P} v = \Pi^M_x I_H^h v \f$,
- *   \f$ \mathcal{R} v = \Pi^M_y M_H^{-1} (I_H^h)^\top M_h v \f$;
- * - AdjointDifferentialTransport: \f$ \mathcal{P} v = \Pi^M_x \mathrm{D}p(y)[v] \f$,
- *   \f$ \mathcal{R} v = \frac1n \Pi^M_y M_H^{-1} (I_H^h)^\top M_h \big( v - \frac{\tilde y^\top M_h v}{n^2} \tilde y \big) \f$;
- * - FrobeniusAdjointDifferentialTransport: \f$ \mathcal{P} v = \Pi^F_x \mathrm{D}p(y)[v] \f$,
- *   \f$ \mathcal{R} v = \frac1n \Pi^F_y (I_H^h)^\top \big( v - \frac{\tilde y^\top v}{n^2} M_h \tilde y \big) \f$.
+ * A vector transport maps a tangent vector \f$ v \f$ at \f$ y \f$ to \f$ \mathcal{P} v \f$ at \f$ x \f$
+ * (vector_prolongation()) and a tangent vector \f$ u \f$ at \f$ x \f$ to \f$ \mathcal{R} u \f$ at \f$ y \f$
+ * (vector_restriction()):
+ * - ProjectionTransport<K>, Version IV: \f$ \mathcal{P} v = \Pi^K_x I_H^h v \f$,
+ *   \f$ \mathcal{R} u = \Pi^K_y I_h^H u \f$;
+ * - MassAdjointTransport<G> (\f$ K = M \f$) and FrobeniusAdjointTransport<G> (\f$ K = F \f$), Version V:
+ *   \f$ \mathcal{P} v = \Pi^K_x I_H^h v \f$, and \f$ \mathcal{R} \f$ the adjoint of \f$ \mathcal{P} \f$ in the
+ *   metric \f$ G \f$ of the coarse model,
+ *   \f[ \mathcal{R} u = \Pi^G_y \, G_H^{-1} (I_H^h)^\top (\Pi^K_x)^\top G_h u \f]
+ *   with \f$ G_h \f$, \f$ G_H \f$ = \f$ M_h \f$, \f$ M_H \f$ or the identity. For \f$ K = G \f$ and tangent
+ *   \f$ u \f$, \f$ (\Pi^K_x)^\top G_h u = G_h u \f$, so the code leaves out \f$ (\Pi^K_x)^\top \f$.
+ *   \f$ \mathcal{R} u \f$ is tangent up to round-off. For \f$ G = M \f$, \f$ \mathcal{R} \f$ is the adjoint only up
+ *   to the solve with \f$ M_H \f$; for \f$ K = G = M \f$, also up to the solve with \f$ M_h \f$ that makes the
+ *   M-gradient \f$ u \f$ tangent.
  *
- * For the differential transports, \f$ \mathcal{R} \f$ is not the adjoint of \f$ \mathcal{P} \f$: both are
- * differentials of independent point maps.
+ * Where \f$ (I_H^h)^\top M_h I_H^h = M_H \f$ on coarse vectors that vanish at the constrained DoFs, the adjoint
+ * transports are also Version III, which has \f$ \mathrm{D}p(y)[v] \f$ (ManifoldTransfer::diff_prolongation()) in
+ * place of \f$ I_H^h v \f$. For such a unit \f$ y \f$ and tangent \f$ v \f$,
+ * \f$ \|I_H^h y\|_{M_h}^2 = y^\top M_H y = 1 \f$ and \f$ (I_H^h y)^\top M_h I_H^h v = y^\top M_H v = 0 \f$, so
+ * \f$ \mathrm{D}p(y)[v] = I_H^h v \f$. The consistent mass matrices of nested meshes satisfy the identity if the
+ * quadrature is exact for products of two basis functions. The quadrature of the runs is, for FE_Q and P1
+ * (staging/test/operator.cc), but not for FE_SimplexP_Bubbles (GrossPitaevskiiPackage).
+ *
+ * For the adjoint transports, the M- and the F-metric coarse model with the same \f$ \mathcal{P} \f$ coincide (the
+ * paper's Proposition "Metric-independence of the coarse model").
  */
 namespace rmo::gpe
 {
+
+namespace detail
+{
+
+//! @p v projected onto \f$ T_x \mathcal{S} \f$, orthogonally in the metric @p K (MetricKind::MASS or FROBENIUS):
+//! metric::mass or metric::frobenius::project_onto_tangent_space()
+template <MetricKind K, typename MatrixType>
+void project(const Vector<double>& x, const MatrixType& M, const Vector<double>& v, Vector<double>& dst)
+{
+    static_assert(K == MetricKind::MASS || K == MetricKind::FROBENIUS, "projection in the M- or the F-metric");
+
+    if constexpr (K == MetricKind::MASS) {
+        metric::mass::project_onto_tangent_space(x, M, v, dst);
+    }
+    else {
+        metric::frobenius::project_onto_tangent_space(x, M, v, dst);
+    }
+}
+
+} // namespace detail
+
 
 /** @brief Point maps \f$ r \f$, \f$ p \f$ between the spheres and their differentials (metric-independent). */
 template <typename MatrixType>
@@ -65,12 +100,12 @@ public:
 
     /**
      * @brief Differential of \f$ r \f$ at @p x_fine in the direction \f$ v \in T_x \mathcal{S}_h \f$, with
-     * \f$ \hat x = I_h^H x \f$, \f$ v_H = I_h^H v \f$ and \f$ n = \|\hat x\|_{M_H} \f$:
-     * \f[ \mathrm{D}r(x)[v] = \frac{1}{n} \Big( v_H - \frac{\hat x^\top M_H v_H}{n^2} \, \hat x \Big) \f]
+     * \f$ \tilde x = I_h^H x \f$, \f$ v_H = I_h^H v \f$ and \f$ n = \|\tilde x\|_{M_H} \f$:
+     * \f[ \mathrm{D}r(x)[v] = \frac{1}{n} \Big( v_H - \frac{\tilde x^\top M_H v_H}{n^2} \, \tilde x \Big) \f]
      */
     void diff_restriction(const Vector<double>& x_fine, const Vector<double>& v, Vector<double>& dst) const override
     {
-        // Linear restriction of the base point: I_h^H(y)
+        // Linear restriction of the base point: I_h^H x
         Vector<double> x_lin(transfer.n_coarse());
         transfer.to_coarse_mesh(x_fine, x_lin);
 
@@ -84,7 +119,7 @@ public:
         Vector<double> v_H(transfer.n_coarse());
         transfer.to_coarse_mesh(v, v_H);
 
-        // Inner product: (I_h^H y)^T M_H (I_h^H v)
+        // Inner product: (I_h^H x)^T M_H (I_h^H v)
         Vector<double> M_v_H(transfer.n_coarse());
         M_coarse.vmult(M_v_H, v_H);
         const double inner_prod = x_lin * M_v_H;
@@ -97,12 +132,12 @@ public:
 
     /**
      * @brief Differential of \f$ p \f$ at @p y_coarse in the direction \f$ v \in T_y \mathcal{S}_H \f$, with
-     * \f$ \hat y = I_H^h y \f$, \f$ v_h = I_H^h v \f$ and \f$ n = \|\hat y\|_{M_h} \f$:
-     * \f[ \mathrm{D}p(y)[v] = \frac{1}{n} \Big( v_h - \frac{\hat y^\top M_h v_h}{n^2} \, \hat y \Big) \f]
+     * \f$ \tilde y = I_H^h y \f$, \f$ v_h = I_H^h v \f$ and \f$ n = \|\tilde y\|_{M_h} \f$:
+     * \f[ \mathrm{D}p(y)[v] = \frac{1}{n} \Big( v_h - \frac{\tilde y^\top M_h v_h}{n^2} \, \tilde y \Big) \f]
      */
     void diff_prolongation(const Vector<double>& y_coarse, const Vector<double>& v, Vector<double>& dst) const override
     {
-        // 1. Linear prolongation of the base point: I_H^h(x)
+        // 1. Linear prolongation of the base point: I_H^h y
         Vector<double> y_lin(transfer.n_fine());
         transfer.to_fine_mesh(y_coarse, y_lin);
 
@@ -116,7 +151,7 @@ public:
         Vector<double> v_h(transfer.n_fine());
         transfer.to_fine_mesh(v, v_h);
 
-        // 4. Inner product: (I_H^h x)^T M_h (I_H^h v)
+        // 4. Inner product: (I_H^h y)^T M_h (I_H^h v)
         Vector<double> M_v_h(transfer.n_fine());
         M_fine.vmult(M_v_h, v_h);
         const double inner_prod = y_lin * M_v_h;
@@ -127,22 +162,47 @@ public:
         dst /= n_h;
     }
 
+    /**
+     * @brief Transpose of diff_prolongation() at @p y_coarse, applied to a fine vector @p u.
+     *
+     * diff_prolongation() is the product \f$ \mathrm{D}p(y) = \frac{1}{n} \big( I - \frac{1}{n^2} \tilde y
+     * \tilde y^\top M_h \big) I_H^h \f$. Transposing each factor and reversing their order gives
+     * \f[ \mathrm{D}p(y)^\top u = \frac{1}{n} (I_H^h)^\top \Big( u - \frac{\tilde y^\top u}{n^2} \, M_h \tilde y
+     * \Big) . \f]
+     */
+    void diff_prolongation_transpose(const Vector<double>& y_coarse, const Vector<double>& u,
+                                     Vector<double>& dst) const override
+    {
+        // Linear prolongation of the base point, I_H^h y, and its squared norm ||I_H^h y||_{M_h}^2
+        Vector<double> y_lin(transfer.n_fine()), M_y_lin(transfer.n_fine());
+        transfer.to_fine_mesh(y_coarse, y_lin);
+        M_fine.vmult(M_y_lin, y_lin);
+        const double n_h_sq = y_lin * M_y_lin;
+
+        Vector<double> u_h(u);
+        u_h.add(-(y_lin * u) / n_h_sq, M_y_lin);
+        transfer.Tfine(u_h, dst);
+        dst /= std::sqrt(n_h_sq);
+    }
+
 private:
     const MatrixType& M_coarse;
     const MatrixType& M_fine;
 };
 
-/** @brief Transport by linear transfer and \f$ M \f$-orthogonal projection, see the file documentation. */
-template <typename MatrixType>
-class MassProjectionTransport : public VectorTransportBase
+/**
+ * @brief Version IV: linear transfer and orthogonal projection in the metric @p K (MetricKind::MASS or FROBENIUS).
+ *
+ * The restriction injects at the coarse nodes. This suits the M-gradient, whose entries are the coefficients of a
+ * function. It does not suit the F-gradient, an assembled residual whose entries scale with the support of the basis
+ * functions: K = FROBENIUS with the F-metric model is for comparison only.
+ */
+template <MetricKind K, typename MatrixType>
+class ProjectionTransport : public VectorTransportBase
 {
 public:
-    static constexpr const char* id = "M";
-
-    MassProjectionTransport(const LinearTransferBase& I,
-                            const MatrixType& M_coarse,
-                            const MatrixType& M_fine)
-        : M_coarse(M_coarse), M_fine(M_fine), transfer(I)
+    ProjectionTransport(const LinearTransferBase& transfer, const MatrixType& M_coarse, const MatrixType& M_fine)
+        : M_coarse(M_coarse), M_fine(M_fine), transfer(transfer)
     {}
 
     void vector_prolongation(const Vector<double>& x_fine,
@@ -154,8 +214,8 @@ public:
         Vector<double> Iv(transfer.n_fine());
         transfer.to_fine_mesh(v_coarse, Iv);
 
-        // Orthogonal projection I(v \in T_x S_H) -> T_p(x) S_h in M-metric
-        metric::mass::project_onto_tangent_space(x_fine, M_fine, Iv, dst);
+        // K-orthogonal projection onto T_x S_h
+        detail::project<K>(x_fine, M_fine, Iv, dst);
     }
 
     void vector_restriction(const Vector<double>& y_coarse,
@@ -167,8 +227,8 @@ public:
         Vector<double> Iv(transfer.n_coarse());
         transfer.to_coarse_mesh(v_fine, Iv);
 
-        // Orthogonal projection I(v \in T_y S_h) -> T_r(y) S_H
-        metric::mass::project_onto_tangent_space(y_coarse, M_coarse, Iv, dst);
+        // K-orthogonal projection onto T_y S_H
+        detail::project<K>(y_coarse, M_coarse, Iv, dst);
     }
 
 private:
@@ -179,393 +239,150 @@ private:
 };
 
 
-/** @brief Transport by linear transfer and F-orthogonal projection, see the file documentation. */
-template <typename MatrixType>
-class FrobeniusProjectionTransport : public VectorTransportBase
+namespace detail
 {
-public:
-    static constexpr const char* id = "F";
-
-    explicit FrobeniusProjectionTransport(const LinearTransferBase& I,
-                                          const MatrixType& M_coarse,
-                                          const MatrixType& M_fine)
-        : M_coarse(M_coarse), M_fine(M_fine), transfer(I)
-    {}
-
-    void vector_prolongation(const Vector<double>& x_fine,
-                             [[maybe_unused]] const Vector<double>& y_coarse,
-                             const Vector<double>& v_coarse,
-                             Vector<double>& dst) const override
-    {
-        // Tangent vector interpolated to fine ambient space
-        Vector<double> Iv(transfer.n_fine());
-        transfer.to_fine_mesh(v_coarse, Iv);
-
-        // F-orthogonal projection on the fine grid
-        metric::frobenius::project_onto_tangent_space(x_fine, M_fine, Iv, dst);
-    }
-
-    void vector_restriction(const Vector<double>& y_coarse,
-                            [[maybe_unused]] const Vector<double>& x_fine,
-                            const Vector<double>& v_fine,
-                            Vector<double>& dst) const override
-    {
-        // Tangent vector restricted to coarse ambient space
-        Vector<double> Iv(transfer.n_coarse());
-        //transfer.to_coarse_mesh(v_fine, Iv);
-        transfer.Tfine(v_fine, Iv);
-
-        // F-Orthogonal projection I(v \in T_y S_h) -> T_r(y) S_H
-        metric::frobenius::project_onto_tangent_space(y_coarse, M_coarse, Iv, dst);
-    }
-
-private:
-    const MatrixType& M_coarse;
-    const MatrixType& M_fine;
-
-    const LinearTransferBase& transfer;
-};
 
 /**
- * @brief F-metric counterpart of AdjointRestrictionTransport. In the F-metric, the adjoint of the prolongation is
- * its transpose \f$ (I_H^h)^\top \f$, which FrobeniusProjectionTransport already uses for the restriction.
+ * @brief The tangent vector at \f$ y \f$ that represents the coarse functional @p w in the metric @p G, the last
+ * step of the restriction of the adjoint transports: \f$ \Pi^G_y G_H^{-1} w \f$ with \f$ G_H = M_H \f$
+ * (MetricKind::MASS, @p M_inv_coarse \f$ = M_H^{-1} \f$) or the identity (FROBENIUS).
  */
-template <typename MatrixType>
-using FrobeniusAdjointRestrictionTransport = FrobeniusProjectionTransport<MatrixType>;
+template <MetricKind G, typename MatrixType, typename InverseMatrixType>
+void tangent_representative(const Vector<double>& y_coarse, const MatrixType& M_coarse,
+                            const InverseMatrixType& M_inv_coarse, const Vector<double>& w, Vector<double>& dst)
+{
+    static_assert(G == MetricKind::MASS || G == MetricKind::FROBENIUS, "the M- or the F-metric");
+
+    if constexpr (G == MetricKind::MASS) {
+        Vector<double> M_inv_w(w.size());
+        M_inv_coarse.vmult(M_inv_w, w);
+        metric::mass::project_onto_tangent_space(y_coarse, M_coarse, M_inv_w, dst);
+    }
+    else {
+        metric::frobenius::project_onto_tangent_space(y_coarse, M_coarse, w, dst);
+    }
+}
+
+} // namespace detail
 
 
-/** @brief Transport by the differentials of the point maps and \f$ M \f$-orthogonal projection. */
-template <typename MatrixType>
-class DifferentialTransport : public VectorTransportBase
+/**
+ * @brief Adjoint transport whose prolongation projects in the M-metric, \f$ \mathcal{P} v = \Pi^M_x I_H^h v \f$
+ * (Version V, see the file comment).
+ *
+ * The restriction of a tangent \f$ u \f$ (the file comment with \f$ K = M \f$):
+ * - \f$ G = M \f$: \f$ \mathcal{R} u = \Pi^M_y M_H^{-1} (I_H^h)^\top M_h u \f$;
+ * - \f$ G = F \f$: \f$ \mathcal{R} u = \Pi^F_y (I_H^h)^\top (I - M_h x x^\top) u \f$.
+ *
+ * @tparam G The metric of the adjoint, that of the coarse model: MetricKind::MASS or FROBENIUS.
+ */
+template <MetricKind G, typename MatrixType, typename InverseMatrixType>
+class MassAdjointTransport : public VectorTransportBase
 {
 public:
-    static constexpr const char* id = "D";
-
-    explicit DifferentialTransport(const ManifoldTransferBase& pt,
-                                   const MatrixType& M_coarse,
-                                   const MatrixType& M_fine)
-        : M_coarse(M_coarse), M_fine(M_fine), point_transfer(pt)
+    //! @p M_inv_coarse \f$ = M_H^{-1} \f$ is used for \f$ G = M \f$ only
+    MassAdjointTransport(const LinearTransferBase& transfer, const MatrixType& M_coarse, const MatrixType& M_fine,
+                         const InverseMatrixType& M_inv_coarse)
+        : transfer(transfer), M_coarse(M_coarse), M_fine(M_fine), M_inv_coarse(M_inv_coarse)
     {}
 
-    void vector_prolongation(const Vector<double>& y_coarse, const Vector<double>& v_coarse,
-                             Vector<double>& dst) const
-    {
-        point_transfer.diff_prolongation(y_coarse, v_coarse, dst);
-    }
-
-    void vector_prolongation(const Vector<double>& x_fine, const Vector<double>& y_coarse,
+    void vector_prolongation(const Vector<double>& x_fine, [[maybe_unused]] const Vector<double>& y_coarse,
                              const Vector<double>& v_coarse, Vector<double>& dst) const override
     {
-        // Differential D_p(x): T_x S_H -> T_p(x) S_h
-        Vector<double> D_px(point_transfer.n_fine());
-        vector_prolongation(y_coarse, v_coarse, D_px);
-
-        // Vector transport T_p(x) S_h -> T_y S_h
-        // TODO: which metric to choose for orthogonal projection?
-        // -> Use inheritance from DifferentialTransport base class (FrobeniusDifferentialTransport, MassDifferentialTransport)
-        metric::mass::project_onto_tangent_space(x_fine, M_fine, D_px, dst);
-    }
-
-    void vector_restriction(const Vector<double>& x_fine, const Vector<double>& v_fine,
-                            Vector<double>& dst) const
-    {
-        point_transfer.diff_restriction(x_fine, v_fine, dst);
-    }
-
-    void vector_restriction(const Vector<double>& y_coarse, const Vector<double>& x_fine,
-                            const Vector<double>& v_fine, Vector<double>& dst) const override
-    {
-        // Differential D_r(y): T_y S_h -> T_r(y) S_H
-        Vector<double> D_ry(point_transfer.n_coarse());
-        vector_restriction(x_fine, v_fine, D_ry);
-
-        // Vector transport T_r(y) S_H -> T_x S_H
-        // TODO: which metric to choose for orthogonal projection?
-        metric::mass::project_onto_tangent_space(y_coarse, M_coarse, D_ry, dst);
-    }
-
-private:
-    const MatrixType& M_coarse;
-    const MatrixType& M_fine;
-
-    const ManifoldTransferBase& point_transfer;
-};
-
-
-/** @brief Transport by the differentials of the point maps and F-orthogonal projection. */
-template <typename MatrixType>
-class FrobeniusDifferentialTransport : public VectorTransportBase
-{
-public:
-    static constexpr const char* id = "FD";
-
-    explicit FrobeniusDifferentialTransport(const ManifoldTransferBase& pt,
-                                            const MatrixType& M_coarse,
-                                            const MatrixType& M_fine)
-        : M_coarse(M_coarse), M_fine(M_fine), point_transfer(pt)
-    {}
-
-    void vector_prolongation(const Vector<double>& y_coarse, const Vector<double>& v_coarse,
-                             Vector<double>& dst) const
-    {
-        point_transfer.diff_prolongation(y_coarse, v_coarse, dst);
-    }
-
-    void vector_prolongation(const Vector<double>& x_fine, const Vector<double>& y_coarse,
-                             const Vector<double>& v_coarse, Vector<double>& dst) const override
-    {
-        // Differential D_p(x): T_x S_H -> T_p(x) S_h
-        Vector<double> D_px(point_transfer.n_fine());
-        vector_prolongation(y_coarse, v_coarse, D_px);
-
-        // Vector transport T_p(x) S_h -> T_y S_h using F-orthogonal projection
-        metric::frobenius::project_onto_tangent_space(x_fine, M_fine, D_px, dst);
-    }
-
-    void vector_restriction(const Vector<double>& x_fine, const Vector<double>& v_fine,
-                            Vector<double>& dst) const
-    {
-        point_transfer.diff_restriction(x_fine, v_fine, dst);
-    }
-
-    void vector_restriction(const Vector<double>& y_coarse, const Vector<double>& x_fine,
-                            const Vector<double>& v_fine, Vector<double>& dst) const override
-    {
-        // Differential D_r(y): T_y S_h -> T_r(y) S_H
-        Vector<double> D_ry(point_transfer.n_coarse());
-        vector_restriction(x_fine, v_fine, D_ry);
-
-        // Vector transport T_r(y) S_H -> T_x S_H using F-orthogonal projection
-        metric::frobenius::project_onto_tangent_space(y_coarse, M_coarse, D_ry, dst);
-    }
-
-private:
-    const MatrixType& M_coarse;
-    const MatrixType& M_fine;
-
-    const ManifoldTransferBase& point_transfer;
-};
-
-
-/** @brief Transport whose restriction is the \f$ M \f$-adjoint of the linear prolongation. */
-template <typename MatrixType, typename InverseMatrixType>
-class AdjointRestrictionTransport : public VectorTransportBase
-{
-public:
-    static constexpr auto id = "V2Restr";
-
-    // TODO: set tolerance inside vector_restriction() instead of global tolerance
-    AdjointRestrictionTransport(const LinearTransferBase& I,
-                                const MatrixType& M_coarse,
-                                const MatrixType& M_fine,
-                                const InverseMatrixType& M_inv_coarse)
-        : transfer(I),
-          M_coarse(M_coarse),
-          M_fine(M_fine),
-          M_inv_coarse(M_inv_coarse)
-    {}
-
-    void vector_prolongation(const Vector<double>& x_fine,
-                             [[maybe_unused]] const Vector<double>& y_coarse,
-                             const Vector<double>& v_coarse,
-                             Vector<double>& dst) const override
-    {
-        // 1. Linear prolongation to ambient space
         Vector<double> Iv(transfer.n_fine());
         transfer.to_fine_mesh(v_coarse, Iv);
 
-        // 2. Orthogonal projection onto the target tangent space
-        // TODO: which metric to choose for orthogonal projection?
-        // -> Use inheritance from DifferentialTransport base class (FrobeniusDifferentialTransport, MassDifferentialTransport)
         metric::mass::project_onto_tangent_space(x_fine, M_fine, Iv, dst);
     }
 
-    void vector_restriction(const Vector<double>& y_coarse,
-                            [[maybe_unused]] const Vector<double>& x_fine,
-                            const Vector<double>& v_fine,
-                            Vector<double>& dst) const override
+    void vector_restriction(const Vector<double>& y_coarse, const Vector<double>& x_fine,
+                            const Vector<double>& v_fine, Vector<double>& dst) const override
     {
-        // 1. Compute M_h * v_fine
-        Vector<double> M_v(transfer.n_fine());
-        M_fine.vmult(M_v, v_fine);
+        // 1. (Pi^M_x)^T G_h v; for G = M and tangent v this is M_h v
+        Vector<double> u(transfer.n_fine());
 
-        // 2. Apply transpose of prolongation: (I_H^h)^T (M_h * v_fine)
-        Vector<double> IT_M_v(transfer.n_coarse());
-        transfer.Tfine(M_v, IT_M_v);
+        if constexpr (G == MetricKind::MASS) {
+            M_fine.vmult(u, v_fine);
+        }
+        else {
+            metric::mass::project_onto_tangent_space_transpose(x_fine, M_fine, v_fine, u);
+        }
 
-        // 3. Apply inverse coarse mass matrix: M_H^{-1} * IT_M_v
+        // 2. (I_H^h)^T u
         Vector<double> w(transfer.n_coarse());
-        M_inv_coarse.vmult(w, IT_M_v);
+        transfer.Tfine(u, w);
 
-        // 4. Project onto target tangent space T_\psi S_H
-        // TODO: which metric to choose for orthogonal projection?
-        // -> Use inheritance from DifferentialTransport base class (FrobeniusDifferentialTransport, MassDifferentialTransport)
-        metric::mass::project_onto_tangent_space(y_coarse, M_coarse, w, dst);
+        // 3. Pi^G_y G_H^{-1} w
+        detail::tangent_representative<G>(y_coarse, M_coarse, M_inv_coarse, w, dst);
     }
 
-protected:
+private:
     const LinearTransferBase& transfer;
+
     const MatrixType& M_coarse;
     const MatrixType& M_fine;
     const InverseMatrixType& M_inv_coarse;
 };
 
 
-/** @brief Transport whose restriction is the \f$ M \f$-adjoint of the differential of \f$ p \f$. */
-template <typename MatrixType, typename InverseMatrixType>
-class AdjointDifferentialTransport : public VectorTransportBase
+/**
+ * @brief Adjoint transport whose prolongation projects in the F-metric, \f$ \mathcal{P} v = \Pi^F_x I_H^h v \f$
+ * (Version V, see the file comment).
+ *
+ * The restriction of a tangent \f$ u \f$ (the file comment with \f$ K = F \f$):
+ * - \f$ G = M \f$: \f$ \mathcal{R} u = \Pi^M_y M_H^{-1} (I_H^h)^\top \Pi^F_x M_h u \f$;
+ * - \f$ G = F \f$: \f$ \mathcal{R} u = \Pi^F_y (I_H^h)^\top u \f$.
+ *
+ * @tparam G As in MassAdjointTransport.
+ */
+template <MetricKind G, typename MatrixType, typename InverseMatrixType>
+class FrobeniusAdjointTransport : public VectorTransportBase
 {
 public:
-    static constexpr const char* id = "V5restr";
-
-    // ADDED: LinearTransferBase and InverseMatrixType are required to compute
-    // the adjoint restriction (transpose of I_H^h and M_H^{-1}.)
-    explicit AdjointDifferentialTransport(const LinearTransferBase& transfer,
-                                          const ManifoldTransferBase& pt,
-                                          const MatrixType& M_coarse,
-                                          const MatrixType& M_fine,
-                                          const InverseMatrixType& M_inv_coarse)
-        : transfer(transfer), point_transfer(pt),
-          M_coarse(M_coarse), M_fine(M_fine), M_inv_coarse(M_inv_coarse)
+    //! @p M_inv_coarse \f$ = M_H^{-1} \f$ is used for \f$ G = M \f$ only
+    FrobeniusAdjointTransport(const LinearTransferBase& transfer, const MatrixType& M_coarse,
+                              const MatrixType& M_fine, const InverseMatrixType& M_inv_coarse)
+        : transfer(transfer), M_coarse(M_coarse), M_fine(M_fine), M_inv_coarse(M_inv_coarse)
     {}
 
-    void vector_prolongation(const Vector<double>& y_coarse, const Vector<double>& v_coarse,
-                             Vector<double>& dst) const
-    {
-        point_transfer.diff_prolongation(y_coarse, v_coarse, dst);
-    }
-
-    void vector_prolongation(const Vector<double>& x_fine, const Vector<double>& y_coarse,
+    void vector_prolongation(const Vector<double>& x_fine, [[maybe_unused]] const Vector<double>& y_coarse,
                              const Vector<double>& v_coarse, Vector<double>& dst) const override
     {
-        // Differential D_p(x): T_x S_H -> T_p(x) S_h
-        Vector<double> D_px(point_transfer.n_fine());
-        vector_prolongation(y_coarse, v_coarse, D_px);
+        Vector<double> Iv(transfer.n_fine());
+        transfer.to_fine_mesh(v_coarse, Iv);
 
-        // Vector transport T_p(x) S_h -> T_y S_h using mass metric projection
-        metric::mass::project_onto_tangent_space(x_fine, M_fine, D_px, dst);
+        metric::frobenius::project_onto_tangent_space(x_fine, M_fine, Iv, dst);
     }
 
     void vector_restriction(const Vector<double>& y_coarse, const Vector<double>& x_fine,
                             const Vector<double>& v_fine, Vector<double>& dst) const override
     {
-        // Let \psi = y_coarse
-        // 1. Compute \tilde{\psi} = I_H^h \psi (Prolonged base point)
-        Vector<double> psi_tilde(transfer.n_fine());
-        transfer.to_fine_mesh(y_coarse, psi_tilde);
+        // 1. (Pi^F_x)^T G_h v; for G = F and tangent v this is v
+        Vector<double> u(transfer.n_fine());
 
-        // 2. Compute M_h * \tilde{\psi}
-        Vector<double> M_psi_tilde(transfer.n_fine());
-        M_fine.vmult(M_psi_tilde, psi_tilde);
+        if constexpr (G == MetricKind::MASS) {
+            Vector<double> Mv(transfer.n_fine());
+            M_fine.vmult(Mv, v_fine);
+            metric::frobenius::project_onto_tangent_space_transpose(x_fine, M_fine, Mv, u);
+        }
+        else {
+            u = v_fine;
+        }
 
-        // 3. Compute norm squared: ||I_H^h \psi||_{M_h}^2  and inner product (I_H^h \psi)^T M_h v_fine
-        const double norm_sq = psi_tilde * M_psi_tilde;
-        const double norm    = std::sqrt(norm_sq);
-
-        Vector<double> M_v(transfer.n_fine());
-        M_fine.vmult(M_v, v_fine);
-        const double inner_prod = psi_tilde * M_v;
-
-        // 4. Evaluate M_h * [ (I - \Pi) v_fine ]
-        // Equivalent to M_h v_fine - [((I_H^h \psi)^T M_h v_fine) / ||I_H^h \psi||_{M_h}^2] * (M_h I_H^h \psi)
-        Vector<double> M_v_proj = M_v;
-        M_v_proj.add(-inner_prod / norm_sq, M_psi_tilde);
-
-        // 5. Apply transpose of prolongation: (I_H^h)^T [ M_h (I - \Pi) v_fine ]
-        Vector<double> IT_M_v_proj(transfer.n_coarse());
-        transfer.Tfine(M_v_proj, IT_M_v_proj);
-
-        // 6. Apply inverse coarse mass matrix: M_H^{-1} * (I_H^h)^T ...
+        // 2. (I_H^h)^T u
         Vector<double> w(transfer.n_coarse());
-        M_inv_coarse.vmult(w, IT_M_v_proj);
+        transfer.Tfine(u, w);
 
-        // 7. Scale by (1 / ||I_H^h \psi||_{M_h})
-        w /= norm;
-
-        // 8. Project onto the target tangent space T_\psi S_H
-        metric::mass::project_onto_tangent_space(y_coarse, M_coarse, w, dst);
+        // 3. Pi^G_y G_H^{-1} w
+        detail::tangent_representative<G>(y_coarse, M_coarse, M_inv_coarse, w, dst);
     }
 
 private:
     const LinearTransferBase& transfer;
-    const ManifoldTransferBase& point_transfer;
 
     const MatrixType& M_coarse;
     const MatrixType& M_fine;
     const InverseMatrixType& M_inv_coarse;
-};
-
-
-/** @brief F-metric counterpart of AdjointDifferentialTransport. */
-template <typename MatrixType>
-class FrobeniusAdjointDifferentialTransport : public VectorTransportBase
-{
-public:
-    static constexpr const char* id = "FV5restr";
-
-    explicit FrobeniusAdjointDifferentialTransport(const LinearTransferBase& transfer,
-                                                   const ManifoldTransferBase& pt,
-                                                   const MatrixType& M_coarse,
-                                                   const MatrixType& M_fine)
-        : transfer(transfer), point_transfer(pt),
-          M_coarse(M_coarse), M_fine(M_fine)
-    {}
-
-    void vector_prolongation(const Vector<double>& y_coarse, const Vector<double>& v_coarse,
-                             Vector<double>& dst) const
-    {
-        point_transfer.diff_prolongation(y_coarse, v_coarse, dst);
-    }
-
-    void vector_prolongation(const Vector<double>& x_fine, const Vector<double>& y_coarse,
-                             const Vector<double>& v_coarse, Vector<double>& dst) const override
-    {
-        // Differential D_p(x): T_x S_H -> T_p(x) S_h
-        Vector<double> D_px(point_transfer.n_fine());
-        vector_prolongation(y_coarse, v_coarse, D_px);
-
-        // Vector transport T_p(x) S_h -> T_y S_h using F-orthogonal projection
-        metric::frobenius::project_onto_tangent_space(x_fine, M_fine, D_px, dst);
-    }
-
-    void vector_restriction(const Vector<double>& y_coarse, [[maybe_unused]] const Vector<double>& x_fine,
-                            const Vector<double>& v_fine, Vector<double>& dst) const override
-    {
-        // Let \psi = y_coarse
-        // 1. Compute \tilde{\psi} = I_H^h \psi (Prolonged base point)
-        Vector<double> psi_tilde(transfer.n_fine());
-        transfer.to_fine_mesh(y_coarse, psi_tilde);
-
-        // 2. Compute M_h * \tilde{\psi}, and norm_sq = ||I_H^h \psi||_{M_h}^2
-        Vector<double> M_psi_tilde(transfer.n_fine());
-        M_fine.vmult(M_psi_tilde, psi_tilde);
-        const double norm_sq = psi_tilde * M_psi_tilde;
-        const double norm    = std::sqrt(norm_sq);
-
-        // 3. Q(v_fine) = v_fine - (\tilde{\psi} . v_fine / norm_sq) * M_h \tilde{\psi}
-        //    Note: the inner product \tilde{\psi} . v_fine is unweighted (F-metric),
-        //    unlike the mass-metric version which uses \tilde{\psi}^T M_h v_fine.
-        const double inner_prod = psi_tilde * v_fine;
-        Vector<double> Qv = v_fine;
-        Qv.add(-inner_prod / norm_sq, M_psi_tilde);
-
-        // 4. Apply transpose of prolongation: (I_H^h)^T Q(v_fine)
-        Vector<double> IT_Qv(transfer.n_coarse());
-        transfer.Tfine(Qv, IT_Qv);
-
-        // 5. Scale by (1 / ||I_H^h \psi||_{M_h})
-        IT_Qv /= norm;
-
-        // 6. Project onto the target tangent space T_\psi S_H
-        metric::frobenius::project_onto_tangent_space(y_coarse, M_coarse, IT_Qv, dst);
-    }
-
-private:
-    const LinearTransferBase& transfer;
-    const ManifoldTransferBase& point_transfer;
-
-    const MatrixType& M_coarse;
-    const MatrixType& M_fine;
 };
 
 } // namespace rmo::gpe

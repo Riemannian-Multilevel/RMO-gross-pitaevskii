@@ -15,27 +15,29 @@
  * - \f$ R \f$ is injection: a free row has a single entry 1, a constrained row is zero. \f$ R P = I \f$ on the free
  *   DoFs then holds only if row \f$ i \f$ picks the fine DoF at the support point of the coarse DoF \f$ i \f$.
  * - LinearTransferMG::Tfine() is \f$ P^\top \f$. Its rows sum to up to \f$ 2^d \f$ for Q1, those of \f$ R \f$ to 1.
- * - \f$ P^\top M_h P = M_H \f$ on the free DoFs, which makes AdjointRestrictionTransport and
- *   AdjointDifferentialTransport coincide. It needs a quadrature that is exact for products of two basis functions:
- *   that of the runs, except for P2 with bubble (cubic bubble), for which the test uses QGaussSimplex(4).
+ * - \f$ P^\top M_h P = M_H - D_H \f$ with the constrained mass matrices (fe::assemble_mass(), as in the runs) and
+ *   \f$ D_H \f$ the diagonal of \f$ M_H \f$ at the constrained DoFs: on the free DoFs, the adjoint transports,
+ *   written with \f$ P \f$, are Version III (gpe/transport.h). It needs a quadrature that is exact for products of
+ *   two basis functions: that of the runs, except for P2 with bubble (cubic bubble), for which the test uses
+ *   QGaussSimplex(4).
  *
  * P2 with bubble is not checked with Dirichlet constraints: MGTwoLevelTransfer::reinit() (deal.II 9.7.1) aborts for
  * FE_SimplexP_Bubbles if the coarse constraints are not empty.
  */
 #include "check.h"
 
+#include <rmo/fe/assemble.h>
 #include <rmo/fe/interpolate.h>
+#include <rmo/fe/util.h>
 #include <rmo/gpe/gpe.h>
 
 #include <deal.II/base/multithread_info.h>
 #include <deal.II/base/quadrature_lib.h>
-#include <deal.II/dofs/dof_tools.h>
-#include <deal.II/lac/dynamic_sparsity_pattern.h>
+#include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/full_matrix.h>
 #include <deal.II/lac/sparse_matrix.h>
 #include <deal.II/lac/vector.h>
 #include <deal.II/numerics/fe_field_function.h>
-#include <deal.II/numerics/matrix_creator.h>
 #include <deal.II/numerics/vector_tools.h>
 
 #include <cmath>
@@ -96,20 +98,19 @@ FullMatrix<double> interpolation_matrix(const GrossPitaevskiiPackage<dim>& coars
     return A;
 }
 
-//! Consistent mass matrix of @p package with @p quadrature, without constraints.
+//! Consistent mass matrix of @p package with @p quadrature, assembled as in the runs (fe::assemble_mass()) with
+//! @p constraints: a constrained row and column is zero except for a positive diagonal entry.
 template <int dim>
-FullMatrix<double> mass_matrix(const GrossPitaevskiiPackage<dim>& package, const Quadrature<dim>& quadrature)
+FullMatrix<double> mass_matrix(const GrossPitaevskiiPackage<dim>& package, const Quadrature<dim>& quadrature,
+                               const AffineConstraints<double>& constraints)
 {
-    const auto& dofs = package.get_dofs();
-    DynamicSparsityPattern dsp(dofs.n_dofs());
-    DoFTools::make_sparsity_pattern(dofs, dsp);
     SparsityPattern sparsity;
-    sparsity.copy_from(dsp);
+    sparsity.copy_from(fe::make_sparsity_pattern(package.get_dofs(), constraints));
 
     SparseMatrix<double> M(sparsity);
-    MatrixCreator::create_mass_matrix(package.get_mapping(), dofs, quadrature, M);
+    fe::assemble_mass(M, package.get_dofs(), quadrature, package.get_mapping(), constraints);
 
-    FullMatrix<double> F(dofs.n_dofs());
+    FullMatrix<double> F(M.m());
     F.copy_from(M);
     return F;
 }
@@ -263,12 +264,17 @@ void check_transfers(CheckReport& report, MeshKind mesh, int degree, BoundaryCon
     // The quadrature of the runs, except for P2 with bubble (see the file comment)
     const Quadrature<dim> quadrature = (mesh == MeshKind::SIMPLEX && degree == 2)
         ? Quadrature<dim>(QGaussSimplex<dim>(4)) : Quadrature<dim>(coarse.get_quadrature());
-    const auto M_c = mass_matrix(coarse, quadrature);
-    const auto M_f = mass_matrix(fine, quadrature);
-    FullMatrix<double> G(n_c);
+    const auto M_c = mass_matrix(coarse, quadrature, coarse.get_constraints());
+    const auto M_f = mass_matrix(fine, quadrature, fine.get_constraints());
+    FullMatrix<double> G(n_c);  // P^T M_h P + D_H
     G.triple_product(M_f, P_mg, P_mg, true, false);
-    const double error_G = max_abs(difference(G, M_c), free_c, free_c);
-    report.check(error_G <= tol, name + ": P^T M_h P = M_H on the free DoFs", "max diff " + sci(error_G));
+    for (unsigned j = 0; j < n_c; j++) {
+        if (!free_c[j]) {
+            G(j, j) += M_c(j, j);
+        }
+    }
+    const double error_G = max_abs(difference(G, M_c), Mask(n_c, true), Mask(n_c, true));
+    report.check(error_G <= tol, name + ": P^T M_h P = M_H - D_H", "max diff " + sci(error_G));
 }
 
 } // namespace

@@ -21,7 +21,9 @@
 namespace rmo::fe
 {
 
-/** @brief Grid transfer by deal.II's interpolation to coarser and finer meshes. */
+/**
+ * @brief Grid transfer by deal.II's interpolation to coarser and finer meshes.
+ */
 template <int dim>
 class LinearTransfer : public LinearTransferBase
 {
@@ -42,13 +44,18 @@ public:
             src_fine, dof_coarse, aff_coarse, dst_coarse);
     }
 
+    //! VectorTools::interpolate_to_finer_mesh() ignores the coarse constraints, so they are distributed first. This
+    //! equals LinearTransferMG::to_fine_mesh(), whose matrix has zero columns at the constrained coarse DoFs.
     void to_fine_mesh(const Vector<double>& src_coarse, Vector<double>& dst_fine) const override
     {
+        Vector<double> src(src_coarse);
+        aff_coarse.distribute(src);
+
         dst_fine.reinit(dof_fine.n_dofs());
         dst_fine = 0.0;
 
         dealii::VectorTools::interpolate_to_finer_mesh(dof_coarse,
-            src_coarse, dof_fine, aff_fine, dst_fine);
+            src, dof_fine, aff_fine, dst_fine);
     }
 
     unsigned n_coarse() const override { return dof_coarse.n_dofs(); }
