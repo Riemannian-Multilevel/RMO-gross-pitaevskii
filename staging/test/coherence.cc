@@ -491,7 +491,7 @@ void check_version_III(CheckReport& report, const std::string& name, const Confi
             metric::frobenius::project_onto_tangent_space_transpose(x, M_f, G_u, b);
         }
         point_transfer.diff_prolongation_transpose(y, b, w);
-        gpe::detail::tangent_representative<G>(y, M_c, M_inv_c, w, R_ref);
+        gpe::detail::tangent_helper<G>(y, M_c, M_inv_c, w, R_ref);
         transport.vector_restriction(y, x, u, Ru);
         Ru -= R_ref;
         max_R = max_or_nan(max_R, mass_c.norm(Ru) / mass_c.norm(R_ref));

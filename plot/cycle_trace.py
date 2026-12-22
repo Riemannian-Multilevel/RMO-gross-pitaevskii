@@ -99,8 +99,8 @@ def failed_test(row, r, kappa, eps):
     reasons = []
     if kappa is not None and r < kappa:
         reasons.append(f"< kappa = {kappa:g}")
-    if eps is not None and number(row, "grad_norm") <= eps:
-        reasons.append(f"grad_norm <= eps = {eps:g}")
+    if eps is not None and number(row, "grad_restr_norm") <= eps:
+        reasons.append(f"grad_restr_norm <= eps = {eps:g}")
     return ": " + ", ".join(reasons) if reasons else ""
 
 
