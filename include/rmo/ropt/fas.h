@@ -260,12 +260,13 @@ public:
                 cond_grad_norm       = norm_level;
                 cond_grad_restr_norm = norm_coarse;
 
-                if (norm_level <= options_fas.eps) {
+                // Wen, Goldfarb (2009): ||R g|| >= kappa ||g|| and ||R g|| > eps
+                if (norm_coarse <= options_fas.eps) {
                     check_coarse_cond = false;  // stop coarse condition evaluation once threshold was reached
                 }
 
                 // Different values of kappa for different levels?
-                if (norm_coarse >= options_fas.kappa * norm_level && norm_level > options_fas.eps) {
+                if (norm_coarse >= options_fas.kappa * norm_level && norm_coarse > options_fas.eps) {
                     // Initialize coarse trial point as the restricted fine point
                     Vector<double> zk = state.y;
 
