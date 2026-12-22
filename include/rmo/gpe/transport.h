@@ -248,8 +248,8 @@ namespace detail
  * (MetricKind::MASS, @p M_inv_coarse \f$ = M_H^{-1} \f$) or the identity (FROBENIUS).
  */
 template <MetricKind G, typename MatrixType, typename InverseMatrixType>
-void tangent_representative(const Vector<double>& y_coarse, const MatrixType& M_coarse,
-                            const InverseMatrixType& M_inv_coarse, const Vector<double>& w, Vector<double>& dst)
+void tangent_helper(const Vector<double>& y_coarse, const MatrixType& M_coarse,
+                    const InverseMatrixType& M_inv_coarse, const Vector<double>& w, Vector<double>& dst)
 {
     static_assert(G == MetricKind::MASS || G == MetricKind::FROBENIUS, "the M- or the F-metric");
 
@@ -313,7 +313,7 @@ public:
         transfer.Tfine(u, w);
 
         // 3. Pi^G_y G_H^{-1} w
-        detail::tangent_representative<G>(y_coarse, M_coarse, M_inv_coarse, w, dst);
+        detail::tangent_helper<G>(y_coarse, M_coarse, M_inv_coarse, w, dst);
     }
 
 private:
@@ -374,7 +374,7 @@ public:
         transfer.Tfine(u, w);
 
         // 3. Pi^G_y G_H^{-1} w
-        detail::tangent_representative<G>(y_coarse, M_coarse, M_inv_coarse, w, dst);
+        detail::tangent_helper<G>(y_coarse, M_coarse, M_inv_coarse, w, dst);
     }
 
 private:
