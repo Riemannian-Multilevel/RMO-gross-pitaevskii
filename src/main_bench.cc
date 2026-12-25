@@ -149,6 +149,7 @@ int main(int argc, char* argv[])
                         solver.set_observer(conv_observer);
 
                         x[ref] = y0[ref];  // cycle() updates the iterate in place
+                        ellipsoid::retract_by_norm(builder[ref]->get_M(), x[ref]);
                         solver.cycle(x[ref], file);
                     }
 
@@ -167,6 +168,7 @@ int main(int argc, char* argv[])
                 Vector<double> y0_fine(builder[ref_max]->n_dofs());
                 y0_fine = 1.0;
                 builder[ref_max]->distribute(y0_fine);
+                ellipsoid::retract_by_norm(builder[ref_max]->get_M(), y0_fine);
 
                 std::cout << "\nSOLVE - fine (Cold Start)\n";
                 std::ofstream file("solve_ref_max_cold.csv");

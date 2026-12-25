@@ -47,6 +47,7 @@ static void solve(const ProgramOptions& opts)
         // Set starting value, sufficiently far from an optimal solution
         Vector<double> x0 = context.initial_value();
         context.distribute(x0);
+        ellipsoid::retract_by_norm(context.get_M(), x0);
 
         // Define objective in ambient space
         auto gp = context.get_eval(opts.gpe.beta, opts.solver);
