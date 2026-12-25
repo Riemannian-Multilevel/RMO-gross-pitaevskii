@@ -89,7 +89,7 @@ BOOST_DESCRIBE_STRUCT(CycleInfo, (),
 
 
 
-//! Solver run by cycle() on an initial guess @p x, which it overwrites with the result.
+//! Solver run by cycle() on an initial guess @p x on the manifold, which it overwrites with the result.
 class SolverBase : public ObservableSolver<CycleInfo>
 {
 public:

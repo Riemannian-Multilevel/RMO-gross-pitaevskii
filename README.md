@@ -124,7 +124,10 @@ RGD options:
   --max-iter arg (=25)                  maximum number of iterations
   --max-coarse-iter arg (=4)            maximum number of iterations on coarse
                                         levels
-  --tol-residual arg (=0.0001)          tolerance for M-residual
+  --tol-residual arg (=0.0001)          tolerance for the M-norm of the
+                                        residual A x - lambda M x; it scales
+                                        like h^dimension: compare runs on the
+                                        same mesh level only
   --tol-coarse-residual arg (=0)        absolute tolerance for the residual on
                                         coarse levels (0: off)
   --step-size arg (=1)                  step size for RGD
@@ -138,12 +141,14 @@ RGD options:
   --ls-alpha arg (=1)                   alpha for armijo line search
   --ls-beta arg (=0.59999999999999998)  beta for armijo line search
   --ls-sigma arg (=0.20000000000000001) sigma for armijo line search
-  --ls-min arg (=0.10000000000000001)   minimal step size for armijo line
-                                        search
+  --ls-min arg (=0.10000000000000001)   armijo line search stops after a
+                                        rejected step size below this value
+                                        (not reached with the default
+                                        --ls-max-iter 3: 1, 0.6, 0.36)
 
 multilevel options:
-  --levels arg                          number of times to globally refine the
-                                        mesh
+  --levels arg                          number of mesh levels: the initial mesh
+                                        is refined levels - 1 times
   --multilevel arg                      consecutive levels of the hierarchy,
                                         e.g. 9,8,7
 
@@ -152,7 +157,7 @@ Inner solver options:
                                         with a preconditioner P measures the
                                         residual in the P^-1-norm
   --precond arg (=none)                 preconditioner (none|diagonal|sparse_il
-                                        u|amg)
+                                        u)
   --max-inner arg (=500)                maximum number of iterations for sparse
                                         solver
   --tol-inner arg (=9.9999999999999995e-07)
@@ -162,9 +167,12 @@ Inner solver options:
                                         M; solves with A: --tol-inner-a)
 
 FAS options:
-  --kappa arg (=0.80000000000000004)    weight for ratio of restricted and
-                                        coarse gradient
-  --eps arg (=2e-08)                    minimum norm of restricted gradient
+  --kappa arg (=0.80000000000000004)    coarse step only if |R g| >= kappa |g|,
+                                        with g the gradient on the finer level
+                                        and R g its restriction to the coarser
+                                        level, both in the metric --metric
+  --eps arg (=2e-08)                    coarse step only if |R g| >= eps, see
+                                        --kappa
   --coarse-every arg (=1)               minimum number of fine steps between
                                         two coarse steps (0: coarse steps may
                                         follow each other)
@@ -204,15 +212,16 @@ To replicate the paper results, run the study from the `build` directory:
 
 ```bash
 cd build
-python3 ../study.py
+python3 ../study.py --kappa 0.45 --iter-range 200 --plot-args='--coarse-steps --fig7-depth 5'
 ```
 
 This runs three stages, which can also be run one at a time (`python3 ../study.py study|median|figures`):
 
 - `study`: every configuration runs `--reps` times (default 3). Each study gets a new directory
   `runs/l<level>_<potential>_<date>_<time>_<commit>/` (`-dirty` is added for uncommitted changes), with the
-  tables of the repetitions in `rep<k>/`, the source state (`commit.txt`, `dirty.txt`, `dirty.patch`), the
-  parameters (`params.txt`) and the binary used. `runs/latest` links to the last study. An existing directory
+  tables (`.org`) and messages (`.log`) of the repetitions in `rep<k>/`, the source state (`commit.txt`,
+  `dirty.txt`, `dirty.patch`), the parameters and the build type (`params.txt`) and the binary used, which must
+  be built from the source tree of `study.py`. `runs/latest` links to the last study. An existing directory
   is never overwritten. Every run uses one thread (`DEAL_II_NUM_THREADS=1`), since the CPU time of the tables
   is the sum over the threads; `--threads N` changes that, `--threads 0` uses all cores.
 - `median`: `plot/median_tables.py` writes the tables with the median CPU time over the repetitions.
@@ -231,7 +240,7 @@ python3 ../study.py figures --plot-args='--format png --coarse-steps'
 
 `--beta-range` and `--iter-range` are paired and must have the same length.
 
-This requires the Python packages `seaborn`, `pandas` and `orgparse`.
+This requires the Python packages `seaborn`, `pandas` and `orgparse`, and `pdflatex` for figures in PDF (the default).
 
 
 # AI disclosure

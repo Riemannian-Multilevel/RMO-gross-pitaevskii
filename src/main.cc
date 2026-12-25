@@ -47,6 +47,7 @@ static void solve(const ProgramOptions& opts)
         // Set starting value, sufficiently far from an optimal solution
         Vector<double> x0 = context.initial_value();
         context.distribute(x0);
+        ellipsoid::retract_by_norm(context.get_M(), x0);
 
         // Define objective in ambient space
         auto gp = context.get_eval(opts.gpe.beta, opts.solver);
@@ -92,7 +93,7 @@ int main(int argc, char* argv[])
         all.add(output_cli_options());
 
         po::variables_map vm;
-        po::store(po::parse_command_line(argc, argv, all), vm);
+        po::store(po::command_line_parser(argc, argv).options(all).positional({}).run(), vm);
         po::notify(vm);
 
         if (vm.contains("help")) {

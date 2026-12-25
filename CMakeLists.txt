@@ -109,3 +109,6 @@ add_test(NAME inner_tolerance COMMAND test_inner_tolerance --level 6 --boundary 
 add_test(NAME energy COMMAND test_energy)
 add_test(NAME operator COMMAND test_operator)
 add_test(NAME lac COMMAND test_lac)
+
+# Tests of main and main_coarse
+add_subdirectory(staging/test)

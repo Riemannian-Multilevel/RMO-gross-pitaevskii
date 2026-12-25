@@ -82,6 +82,7 @@ public:
     // OracleBase&:          The oracle used to evaluate the level objective
     // ResidualBase&:        The residual of the level problem, e.g. the residual owned by O_level
     //                       (reported; stopping criterion)
+    // x:                    Initial guess on the manifold of the level, overwritten with the result
     // TODO: report the iterate history through the observer as well (x_hist)
     template <typename TiltOracleType, CoarseOracle TiltCoarseOracleType, CoarseOracle CoarseModelType,
               typename CoarseResidualType>

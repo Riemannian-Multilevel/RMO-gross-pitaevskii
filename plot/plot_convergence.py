@@ -21,11 +21,16 @@ frobenius, then the F-adjoint transport, not Version IV: its rows equal those
 of ml_frob_adj1_*, and the F-metric figure 7 labels it wrongly. From 2026-12-16
 on, ml_frob_proj_* is Version IV.
 
+In the studies up to 2026-12-22, ml_frob_adj*_* prolonged with the F-orthogonal
+projection. Later ones use the M-orthogonal projection, as Version III of the
+paper does for both metrics.
+
 With --format pdf (default) or tex, each figure is written as an \\input-able
 pgfplots tikzpicture fig<N>_<metric>.tex in the style of the manuscript's
 results_gp/optical_lattice/plot_GP_b1000_ol_*.tex (colors cpl1/2/4/6 and
-unia-purple, macros \\res and \\GP from the manuscript preamble; filled markers
-for coarse steps), plus, for pdf, a standalone-compiled fig<N>_<metric>.pdf
+unia-purple, macros \\res and \\GP from the manuscript preamble; a filled marker
+at iterate k if the step from k to k+1 is a coarse correction), plus, for pdf, a
+standalone-compiled fig<N>_<metric>.pdf
 (requires pdflatex). With --format png, the old seaborn output is written
 instead (one file per panel: fig7a/b, fig8a-d).
 
@@ -72,7 +77,10 @@ def fig7_logs(args, ml_path):
 
 
 def logs_exist(figure, series):
-    """True if the logs of all `series` exist; otherwise warns that `figure` is skipped."""
+    """True if the logs of all `series` exist and differ; otherwise warns that `figure` is skipped."""
+    if len({path for path, *_ in series}) < len(series):
+        print(f"warning: {figure} skipped, two of its curves are the same run", file=sys.stderr)
+        return False
     missing = [Path(path).name for path, *_ in series if not Path(path).exists()]
     if missing:
         print(f"warning: {figure} skipped, missing: {', '.join(missing)}", file=sys.stderr)
@@ -84,7 +92,9 @@ def load_org_table(path):
     ... |' table, no separator row, so every parsed row before the header
     is data) into a DataFrame. All columns are coerced to numeric except
     "coarse" (a "*"/blank marker column), with unparseable cells (e.g. the
-    leading "-" in the rate columns) becoming NaN.
+    leading "-" in the rate columns) becoming NaN. The added column
+    "coarse_next" is True in row k if the step from k to k+1 is a coarse
+    correction, i.e. if row k+1 has the "*".
     """
     path = Path(path)
     if not path.exists():
@@ -102,6 +112,7 @@ def load_org_table(path):
     # A --simple-table log holds the rows of all levels: keep the finest level
     if "level" in df.columns:
         df = df[df["level"] == df["level"].max()].reset_index(drop=True)
+    df["coarse_next"] = (df["coarse"].astype(str).str.strip() == "*").shift(-1, fill_value=False)
     return df
 
 
@@ -128,9 +139,9 @@ def multi_series_xmax(series, xcol, ycol, ymin):
     return xmax
 
 
-def sl_convergence_point(sl_path, e_ref, residual_ymin):
-    """The row of the single-level ("EARGD") run where its residual first
-    drops to `residual_ymin`, used to derive:
+def convergence_point(path, e_ref, residual_ymin):
+    """The row of a run where its residual first drops to `residual_ymin` (the
+    last row if it never does). For the single-level ("EARGD") run, used to derive:
       - the matching energy-error cutoff for the energy plots (8a, 8c), so
         both pairs of figure 8 plots are cut off at the "same" point of
         convergence rather than an arbitrarily chosen energy value;
@@ -139,14 +150,16 @@ def sl_convergence_point(sl_path, e_ref, residual_ymin):
         of the multilevel curves finishing early and leaving it stranded in
         the middle of a long near-flat tail that falls below the visible
         y-range anyway.
-    Returns a dict with "iter", "elapsed" and "energy_ymin".
+    For the multilevel runs: the last iterate to keep above the lower y bound.
+    Returns a dict with "iter", "elapsed", "residual" and "energy_ymin".
     """
-    df = load_org_table(sl_path)
+    df = load_org_table(path)
     below = df[df["residual"] <= residual_ymin]
     row = below.iloc[0] if not below.empty else df.iloc[-1]
     return {
         "iter": row["iter"],
         "elapsed": row["elapsed"],
+        "residual": row["residual"],
         "energy_ymin": abs(row["energy"] - e_ref),
     }
 
@@ -170,10 +183,10 @@ def build_figure(series, xcol, ycol, ylabel, xlabel, out_path, energy_ref=None, 
     short of the plot's right edge.
 
     coarse_steps, when true, overlays a marker (a different shape per series,
-    from COARSE_MARKERS, in the series' own line color) on every row where
-    the "coarse" column is "*", i.e. where a coarse-grid correction was taken
-    that cycle -- so the effect of coarse steps on convergence is visible
-    directly on the curve instead of only in the raw table.
+    from COARSE_MARKERS, in the series' own line color) on every iterate at
+    which a coarse-grid correction starts ("coarse_next") -- so the effect of
+    coarse steps on convergence is visible directly on the curve instead of
+    only in the raw table.
     """
     frames = []
     for path, key, _label in series:
@@ -183,7 +196,7 @@ def build_figure(series, xcol, ycol, ylabel, xlabel, out_path, energy_ref=None, 
         else:
             df["_y"] = df[ycol]
         df["_key"] = key
-        cols = [xcol, "_y", "_key"] + (["coarse"] if coarse_steps else [])
+        cols = [xcol, "_y", "_key"] + (["coarse_next"] if coarse_steps else [])
         frames.append(df[cols])
     combined = pd.concat(frames, ignore_index=True)
 
@@ -209,7 +222,7 @@ def build_figure(series, xcol, ycol, ylabel, xlabel, out_path, energy_ref=None, 
     if coarse_steps:
         for i, key in enumerate(key_order):
             marker = COARSE_MARKERS[i % len(COARSE_MARKERS)]
-            sub = combined[(combined["_key"] == key) & (combined["coarse"] == "*")]
+            sub = combined[(combined["_key"] == key) & combined["coarse_next"]]
             if sub.empty:
                 continue
             ax.scatter(sub[xcol], sub["_y"], marker=marker, color=palette[key],
@@ -243,6 +256,7 @@ TIKZ_STYLES = {
     "depth3": ("cpl2",        "triangle*", ""),
     "depth4": ("unia-purple", "square*",   "mark size=1.8pt, "),
     "depth5": ("cpl1",        "pentagon*", ""),
+    "depth6": ("teal",        "*",         ""),
 }
 
 TIKZ_PREAMBLE = r"""\documentclass[border=1pt]{standalone}
@@ -265,15 +279,14 @@ TIKZ_FONT8 = r"{\fontsize{8 pt}{10.4 pt}\selectfont}"
 
 
 def series_xy(path, xcol, ycol, energy_ref=None):
-    """(x, y, coarse) arrays for one convergence log; y is the energy error
+    """(x, y, coarse_next) arrays for one convergence log; y is the energy error
     |E - E_ref| when energy_ref is given, else column ycol. Non-positive y
     (e.g. the reference run's own last row, error exactly 0) is dropped since
     it cannot be shown on a log axis."""
     df = load_org_table(path)
     y = np.abs(df["energy"] - energy_ref) if energy_ref is not None else df[ycol]
     keep = y > 0
-    coarse = df["coarse"].astype(str).str.strip() == "*"
-    return np.asarray(df[xcol][keep]), np.asarray(y[keep]), np.asarray(coarse[keep])
+    return np.asarray(df[xcol][keep]), np.asarray(y[keep]), np.asarray(df["coarse_next"][keep])
 
 
 def tikz_table(xs, ys):
@@ -284,7 +297,9 @@ def tikz_table(xs, ys):
 def tikz_axis(series, xcol, ycol, xlabel, ylabel, *, name, at, energy_ref=None, ymin=None, xmax=None,
               coarse_steps=True, mark_repeat=None, legend_name=None):
     """One pgfplots axis in the style of the manuscript's Figures 7-9.
-    series: list of (path, key, legend_label); key selects TIKZ_STYLES."""
+    series: list of (path, key, legend_label); key selects TIKZ_STYLES.
+    mark_repeat applies to the series without coarse corrections; the others
+    get a marker, open or filled, on every iterate."""
     xmin = -0.01 * xmax if xmax is not None else None
     opts = [
         f"name={name}, at={{{at}}}",
@@ -315,7 +330,7 @@ def tikz_axis(series, xcol, ycol, xlabel, ylabel, *, name, at, energy_ref=None, 
         ]
 
     out = ["\\begin{axis}[\n    " + ",\n    ".join(opts) + "\n    ]\n"]
-    repeat = f", mark repeat={mark_repeat}" if mark_repeat else ""
+    filled = []  # drawn after all curves, else the open markers of a later curve cover them
     for path, key, label in series:
         color, mark, extra = TIKZ_STYLES[key]
         xs, ys, coarse = series_xy(path, xcol, ycol, energy_ref)
@@ -324,15 +339,17 @@ def tikz_axis(series, xcol, ycol, xlabel, ylabel, *, name, at, energy_ref=None, 
             # it so the clipped line still runs into the frame)
             n = int(np.searchsorted(xs, xmax * 1.02, side="right")) + 1
             xs, ys, coarse = xs[:n], ys[:n], coarse[:n]
+        repeat = f", mark repeat={mark_repeat}" if mark_repeat and not coarse.any() else ""
         fill = "" if mark == "x" else ", mark options = {fill = white}"
         out.append(f"\\addplot[color={color}, line width={{1}}, solid, {extra}mark={mark}{fill}{repeat}]\n")
         out.append(tikz_table(xs, ys))
         if coarse_steps and coarse.any():
-            out.append(f"\\addplot[only marks, color={color}, line width={{1}}, solid, {extra}mark={mark}, "
-                       f"mark options = {{fill = {color}}}, forget plot]\n")
-            out.append(tikz_table(xs[coarse], ys[coarse]))
+            filled.append(f"\\addplot[only marks, color={color}, line width={{1}}, solid, {extra}mark={mark}, "
+                          f"mark options = {{fill = {color}}}, forget plot]\n")
+            filled.append(tikz_table(xs[coarse], ys[coarse]))
         if legend_name is not None:
             out.append(f"\\addlegendentry{{{label}}}\n")
+    out += filled
     out.append("\\end{axis}\n")
     return "".join(out)
 
@@ -394,7 +411,8 @@ def main():
                         help="lower y-axis bound for the figure 8 residual plots (8b, 8d); the "
                              "matching cutoff for the figure 8 energy-error plots (8a, 8c) is "
                              "derived automatically from where the single-level run's residual "
-                             "crosses this value (default: 1e-8)")
+                             "crosses this value (default: 1e-8). With --format pdf or tex, the bounds are "
+                             "lowered to the iterates at which the multilevel runs first reach this value")
     parser.add_argument("--fig7-residual-ymin", type=float, default=1e-6,
                         help="lower y-axis bound for the figure 7 residual plots (7a, 7b) "
                              "(default: 1e-6)")
@@ -402,8 +420,8 @@ def main():
                         help="output figure resolution in dots per inch (default: 200, "
                              "higher than matplotlib's default of 100)")
     parser.add_argument("--coarse-steps", action="store_true",
-                        help="mark cycles where a coarse-grid correction was taken (the org "
-                             "table's \"coarse\" column) with a per-series marker on all plots")
+                        help="mark the iterates at which a coarse-grid correction starts with a "
+                             "per-series marker on all plots")
     args = parser.parse_args()
 
     data_dir = Path(args.data_dir)
@@ -429,8 +447,8 @@ def main():
 
     # -------------------------------------------------------------------
     # Figure 7: transport-operator comparison at the depth --fig7-depth;
-    # residual vs. iterations (left) and CPU time (right). As in the
-    # manuscript, no coarse-step markers and a marker on every iterate.
+    # residual vs. iterations (left) and CPU time (right). A marker on
+    # every iterate; with --coarse-steps, filled as in figures 8/9.
     # -------------------------------------------------------------------
     fig7_series = fig7_logs(args, ml_path)
     made = 0
@@ -449,7 +467,8 @@ def main():
     # -------------------------------------------------------------------
     # Figures 8/9: single-level vs. multilevel depth scaling, fixed
     # operator; energy error (left) and residual (right) vs. iterations
-    # (figure 8) and CPU time (figure 9). Filled markers: coarse steps.
+    # (figure 8) and CPU time (figure 9). Filled markers: a coarse
+    # correction starts at this iterate.
     # -------------------------------------------------------------------
     depths = [int(d) for d in args.depths.split(",")]
     fig89_series = [(sl_path(), "sl", "EARGD")] + [
@@ -457,16 +476,19 @@ def main():
     if logs_exist("figures 8 and 9", fig89_series):
         e_ref = reference_energy(sl_path())
         print(f"reference energy (from {sl_path().name}, last row): {e_ref:.16e}")
-        cutoff = sl_convergence_point(sl_path(), e_ref, args.residual_ymin)
+        cutoff, *ml_ends = [convergence_point(path, e_ref, args.residual_ymin) for path, *_ in fig89_series]
         print(f"EARGD reaches residual ymin at iter={cutoff['iter']:.0f}, elapsed={cutoff['elapsed']:.3g}s")
+        # Lower the y bounds to the iterates at which the multilevel runs reach residual ymin
+        energy_ymin = min(end["energy_ymin"] for end in (cutoff, *ml_ends)) or None  # 0: leave the bound to pgfplots
+        residual_ymin = min(args.residual_ymin, *(end["residual"] for end in ml_ends))
 
         for fig, xcol, xlabel in [(8, "iter", xlabel_iter), (9, "elapsed", xlabel_elapsed)]:
             legend = f"fig{fig}legend"
             left = tikz_axis(fig89_series, xcol, "residual", xlabel, ylabel_energy, name="ax1", at="(0, 0)",
-                             energy_ref=e_ref, ymin=cutoff["energy_ymin"], xmax=cutoff[xcol],
+                             energy_ref=e_ref, ymin=energy_ymin, xmax=cutoff[xcol],
                              mark_repeat=3, legend_name=legend)
             right = tikz_axis(fig89_series, xcol, "residual", xlabel, ylabel_residual, name="ax2",
-                              at="(0.48\\textwidth, 0)", ymin=args.residual_ymin, xmax=cutoff[xcol], mark_repeat=3)
+                              at="(0.48\\textwidth, 0)", ymin=residual_ymin, xmax=cutoff[xcol], mark_repeat=3)
             write_tikz(tikz_figure(left, right, legend), out_dir / f"fig{fig}_{args.metric}.tex", compile_pdf)
         made += 1
 
@@ -511,7 +533,7 @@ def main_matplotlib(args, out_dir, sl_path, ml_path):
         e_ref = reference_energy(sl_path)
         print(f"reference energy (from {sl_path.name}, last row): {e_ref:.16e}")
 
-        cutoff = sl_convergence_point(sl_path, e_ref, args.residual_ymin)
+        cutoff = convergence_point(sl_path, e_ref, args.residual_ymin)
         energy_ymin = cutoff["energy_ymin"]
         print(f"energy-error cutoff matching residual ymin {args.residual_ymin:.1e}: {energy_ymin:.6e}")
         print(f"EARGD reaches residual ymin at iter={cutoff['iter']:.0f}, elapsed={cutoff['elapsed']:.3g}s")

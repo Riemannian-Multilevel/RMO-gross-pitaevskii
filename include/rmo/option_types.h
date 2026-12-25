@@ -80,7 +80,7 @@ struct DescentOptions
         double alpha;             // starting step-size for backtracking
         double beta;              // reduction factor for backtracking
         double sigma;             // factor for sufficient decrease
-        double min;               // minimum step-size taken
+        double min;               // the search stops after a rejected step-size below this value
     } ls;
 };
 
@@ -103,7 +103,7 @@ inline SolverOptions with_tol_inner(SolverOptions options, const double tol_inne
 struct MG_Options
 {
     //bool multilevel;
-    unsigned int n_levels;      // number of levels for global refinement
+    unsigned int n_levels;      // number of mesh levels: the initial mesh is refined n_levels - 1 times
     //unsigned int min_level;     // minimum level for multilevel algorithms
     //unsigned int max_level;     // maximum level for multilevel algorithms
     std::vector<unsigned> v_levels;
@@ -113,8 +113,8 @@ struct MG_Options
 // choice of oracles and transfer operators is problem-specific, see e.g. gpe::CoarseModelOptions
 struct FAS_Options
 {
-    double kappa;           // weight for ratio of restricted and coarse gradient
-    double eps;             // minimum norm of restricted gradient
+    double kappa;           // coarse step only if |R g| >= kappa |g|, g the gradient on the finer level
+    double eps;             // coarse step only if |R g| >= eps
     // Minimum number of fine steps between two coarse steps; the first step of a cycle may be a coarse
     // step. 0 allows coarse steps in succession; the convergence proof (no two consecutive coarse steps)
     // then no longer applies.

@@ -54,12 +54,12 @@ int main(int argc, char* argv[])
         all.add_options()
             ("help", "print this message")
             ("ref-min", po::value<unsigned>()->default_value(8),
-                "coarsest refinement level of the cascade")
+                "coarsest mesh level of the cascade, see --levels of main")
             ("ref-max", po::value<unsigned>()->default_value(11),
-                "finest refinement level of the cascade");
+                "finest mesh level of the cascade");
 
         po::variables_map vm;
-        po::store(po::parse_command_line(argc, argv, all), vm);
+        po::store(po::command_line_parser(argc, argv).options(all).positional({}).run(), vm);
         po::notify(vm);
 
         if (vm.count("help")) {
@@ -149,6 +149,7 @@ int main(int argc, char* argv[])
                         solver.set_observer(conv_observer);
 
                         x[ref] = y0[ref];  // cycle() updates the iterate in place
+                        ellipsoid::retract_by_norm(builder[ref]->get_M(), x[ref]);
                         solver.cycle(x[ref], file);
                     }
 
@@ -167,6 +168,7 @@ int main(int argc, char* argv[])
                 Vector<double> y0_fine(builder[ref_max]->n_dofs());
                 y0_fine = 1.0;
                 builder[ref_max]->distribute(y0_fine);
+                ellipsoid::retract_by_norm(builder[ref_max]->get_M(), y0_fine);
 
                 std::cout << "\nSOLVE - fine (Cold Start)\n";
                 std::ofstream file("solve_ref_max_cold.csv");
