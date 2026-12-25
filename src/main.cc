@@ -93,7 +93,7 @@ int main(int argc, char* argv[])
         all.add(output_cli_options());
 
         po::variables_map vm;
-        po::store(po::parse_command_line(argc, argv, all), vm);
+        po::store(po::command_line_parser(argc, argv).options(all).positional({}).run(), vm);
         po::notify(vm);
 
         if (vm.contains("help")) {

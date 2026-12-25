@@ -79,7 +79,10 @@ inline void apply_mg_options(const po::variables_map& vm, MG_Options& mg)
             if (sv.empty()) continue;   // handles default "" case
 
             int val = 0;
-            std::from_chars(sv.data(), sv.data() + sv.size(), val);
+            const auto [end, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), val);
+            if (ec != std::errc{} || end != sv.data() + sv.size()) {
+                throw std::invalid_argument("--multilevel: not a list of levels: " + level_str);
+            }
             v_levels.emplace_back(to_unsigned_nonneg(val, "multilevel"));
         }
     }

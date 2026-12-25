@@ -167,7 +167,7 @@ int main(int argc, char** argv)
                 "export the mass, stiffness and potential-weighted mass matrices M, S, M_V in .mtx format");
 
         po::variables_map vm;
-        po::store(po::parse_command_line(argc, argv, all), vm);
+        po::store(po::command_line_parser(argc, argv).options(all).positional({}).run(), vm);
         po::notify(vm);
 
         if (vm.count("help")) {

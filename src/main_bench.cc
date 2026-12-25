@@ -59,7 +59,7 @@ int main(int argc, char* argv[])
                 "finest refinement level of the cascade");
 
         po::variables_map vm;
-        po::store(po::parse_command_line(argc, argv, all), vm);
+        po::store(po::command_line_parser(argc, argv).options(all).positional({}).run(), vm);
         po::notify(vm);
 
         if (vm.count("help")) {
