@@ -54,9 +54,9 @@ int main(int argc, char* argv[])
         all.add_options()
             ("help", "print this message")
             ("ref-min", po::value<unsigned>()->default_value(8),
-                "coarsest refinement level of the cascade")
+                "coarsest mesh level of the cascade, see --levels of main")
             ("ref-max", po::value<unsigned>()->default_value(11),
-                "finest refinement level of the cascade");
+                "finest mesh level of the cascade");
 
         po::variables_map vm;
         po::store(po::command_line_parser(argc, argv).options(all).positional({}).run(), vm);

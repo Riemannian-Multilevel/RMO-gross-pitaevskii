@@ -45,7 +45,7 @@ inline po::options_description mg_cli_options() {
     po::options_description d("multilevel options");
     d.add_options()
         ("levels", po::value<int>(),
-            "number of times to globally refine the mesh")
+            "number of mesh levels: the initial mesh is refined levels - 1 times")
         ("multilevel", po::value<std::string>(),
             "consecutive levels of the hierarchy, e.g. 9,8,7");
         // ("min-level", po::value<int>()->default_value(0),
@@ -126,7 +126,8 @@ inline po::options_description descent_cli_options() {
         ("max-coarse-iter", po::value<int>()->default_value(4),
             "maximum number of iterations on coarse levels")
         ("tol-residual", po::value<double>()->default_value(1e-4),
-            "tolerance for M-residual")
+            "tolerance for the M-norm of the residual A x - lambda M x; it scales like h^dimension: compare runs "
+            "on the same mesh level only")
         ("tol-coarse-residual", po::value<double>()->default_value(0.0),
             "absolute tolerance for the residual on coarse levels (0: off)")
         ("step-size", po::value<double>()->default_value(1.0),
@@ -146,7 +147,8 @@ inline po::options_description descent_cli_options() {
         ("ls-sigma", po::value<double>()->default_value(0.2),
             "sigma for armijo line search")
         ("ls-min", po::value<double>()->default_value(1e-1),
-            "minimal step size for armijo line search");
+            "armijo line search stops after a rejected step size below this value (not reached with the default "
+            "--ls-max-iter 3: 1, 0.6, 0.36)");
     return d;
 }
 
@@ -197,7 +199,7 @@ inline po::options_description inner_cli_options() {
             "sparse solver (gmres|minres|cg); minres with a preconditioner P measures the residual in the "
             "P^-1-norm")
         ("precond", po::value<std::string>()->default_value("none"),
-            "preconditioner (none|diagonal|sparse_ilu|amg)")
+            "preconditioner (none|diagonal|sparse_ilu)")
         ("max-inner", po::value<int>()->default_value(500),
             "maximum number of iterations for sparse solver")
         ("tol-inner", po::value<double>()->default_value(1e-6),
@@ -220,10 +222,11 @@ inline po::options_description fas_cli_options()
 {
     po::options_description d("FAS options");
     d.add_options()
-        ("kappa", po::value<double>()->default_value(0.8),\
-            "weight for ratio of restricted and coarse gradient")
+        ("kappa", po::value<double>()->default_value(0.8),
+            "coarse step only if |R g| >= kappa |g|, with g the gradient on the finer level and R g its restriction to "
+            "the coarser level, both in the metric --metric")
         ("eps", po::value<double>()->default_value(2e-8),
-            "minimum norm of restricted gradient")
+            "coarse step only if |R g| >= eps, see --kappa")
         ("coarse-every", po::value<unsigned>()->default_value(1),
             "minimum number of fine steps between two coarse steps (0: coarse steps may follow each other)");
     return d;
