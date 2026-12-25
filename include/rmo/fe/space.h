@@ -7,13 +7,13 @@
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/dofs/dof_renumbering.h>
-#include <deal.II/numerics/vector_tools.h>
+#include <deal.II/multigrid/mg_constrained_dofs.h>
 
 
 /**
  * @file
  * @brief Finite element spaces: DoF distribution, renumbering and constraints (hanging nodes, homogeneous
- * Dirichlet values on boundary id 0), for the active mesh (FeSpace) and for geometric multigrid
+ * Dirichlet values on the whole boundary), for the active mesh (FeSpace) and for geometric multigrid
  * (FeSpaceMG).
  *
  * DoF renumbering reduces the bandwidth of the system matrices: Ordering::CUTHILL_MCKEE, KING and MIN_DEG,
@@ -114,16 +114,13 @@ public:
     /** @brief Hanging-node constraints and, for @p bounds = DIRICHLET, homogeneous boundary values. */
     void setup_constraints(const BoundaryCondition bounds)
     {
-        dealii::Functions::ZeroFunction<dim> boundary_function(dof_handler.get_fe().n_components());
-
         // Define hanging nodes (optional for global refinement)
         constraints.clear();
         dealii::DoFTools::make_hanging_node_constraints(dof_handler, constraints);
 
         // Set boundary condition for linear system (after dof distribution)
         if (bounds == BoundaryCondition::DIRICHLET) {
-            dealii::VectorTools::interpolate_boundary_values(dof_handler,
-                0, boundary_function, constraints);
+            dealii::DoFTools::make_zero_boundary_constraints(dof_handler, constraints);
         }
         constraints.close();
     }
@@ -192,8 +189,6 @@ public:
      *  boundary for DIRICHLET). */
     void setup_constraints(const BoundaryCondition bounds)
     {
-        dealii::Functions::ZeroFunction<dim> boundary_function(dof_handler.get_fe().n_components());
-
         // Define hanging nodes (optional for global refinement)
         constraints.clear();
         dealii::DoFTools::make_hanging_node_constraints(dof_handler, constraints);
@@ -204,11 +199,11 @@ public:
 
         // Set boundary condition for linear system (after dof distribution)
         if (bounds == BoundaryCondition::DIRICHLET) {
-            dealii::VectorTools::interpolate_boundary_values(dof_handler,
-                0, boundary_function, constraints);
+            dealii::DoFTools::make_zero_boundary_constraints(dof_handler, constraints);
 
             // Apply Zero BCs to MG levels (essential for defect correction in MG)
-            mg_constraints.make_zero_boundary_constraints(dof_handler, {0});
+            // In 1D, the right end point has boundary id 1
+            mg_constraints.make_zero_boundary_constraints(dof_handler, {0, 1});
         }
         constraints.close();
     }
