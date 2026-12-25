@@ -204,7 +204,7 @@ To replicate the paper results, run the study from the `build` directory:
 
 ```bash
 cd build
-python3 ../study.py
+python3 ../study.py --kappa 0.45 --iter-range 200 --plot-args='--coarse-steps --fig7-depth 5'
 ```
 
 This runs three stages, which can also be run one at a time (`python3 ../study.py study|median|figures`):
@@ -232,7 +232,7 @@ python3 ../study.py figures --plot-args='--format png --coarse-steps'
 
 `--beta-range` and `--iter-range` are paired and must have the same length.
 
-This requires the Python packages `seaborn`, `pandas` and `orgparse`.
+This requires the Python packages `seaborn`, `pandas` and `orgparse`, and `pdflatex` for figures in PDF (the default).
 
 
 # AI disclosure
