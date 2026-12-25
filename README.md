@@ -211,8 +211,9 @@ This runs three stages, which can also be run one at a time (`python3 ../study.p
 
 - `study`: every configuration runs `--reps` times (default 3). Each study gets a new directory
   `runs/l<level>_<potential>_<date>_<time>_<commit>/` (`-dirty` is added for uncommitted changes), with the
-  tables of the repetitions in `rep<k>/`, the source state (`commit.txt`, `dirty.txt`, `dirty.patch`), the
-  parameters (`params.txt`) and the binary used. `runs/latest` links to the last study. An existing directory
+  tables (`.org`) and messages (`.log`) of the repetitions in `rep<k>/`, the source state (`commit.txt`,
+  `dirty.txt`, `dirty.patch`), the parameters and the build type (`params.txt`) and the binary used, which must
+  be built from the source tree of `study.py`. `runs/latest` links to the last study. An existing directory
   is never overwritten. Every run uses one thread (`DEAL_II_NUM_THREADS=1`), since the CPU time of the tables
   is the sum over the threads; `--threads N` changes that, `--threads 0` uses all cores.
 - `median`: `plot/median_tables.py` writes the tables with the median CPU time over the repetitions.

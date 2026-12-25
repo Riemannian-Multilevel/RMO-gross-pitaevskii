@@ -7,8 +7,9 @@
     python3 ../study.py figures     median tables and figures of the latest study (or of --out runs/<study>)
     python3 ../study.py -n [stage]  prints the commands of the stage only: runs nothing and writes no files
 
-  study    REPS repetitions of all runs in OUT/rep<k>/, with the source state (commit.txt, dirty.txt,
-           dirty.patch), the parameters (params.txt) and the binary used (main_coarse). Every study gets a
+  study    REPS repetitions of all runs in OUT/rep<k>/ (tables in .org, messages in .log files), with the
+           source state (commit.txt, dirty.txt, dirty.patch), the parameters and the build type (params.txt)
+           and the binary used (main_coarse), which must be built from this source tree. Every study gets a
            new directory runs/l<level>_<potential>_<date>_<time>_<commit>, with -dirty after the commit if
            tracked files have uncommitted changes; runs/latest links to the last one. Every run uses
            --threads threads (default 1).
@@ -51,19 +52,21 @@ def fail(message):
 
 
 def run(argv, stdout=None, env=None):
-    """Prints the command like `set -x`, runs it with the output to the file stdout (if given) and stops the
-    study if it fails. env: environment variables set for the command, printed in front of it. With --dry-run
-    only prints the command."""
+    """Prints the command like `set -x`, runs it and stops the study if it fails. stdout: file for the output;
+    the messages (stderr) go to the same name ending in .log. env: environment variables set for the command,
+    printed in front of it. With --dry-run only prints the command."""
     argv = [str(a) for a in argv]
     env = env or {}
     assignments = "".join(f"{name}={shlex.quote(value)} " for name, value in env.items())
-    redirect = f" > {shlex.quote(str(stdout))}" if stdout else ""
+    log = stdout.with_suffix(".log") if stdout else None
+    redirect = f" > {shlex.quote(str(stdout))} 2> {shlex.quote(str(log))}" if stdout else ""
     print("+", assignments + shlex.join(argv) + redirect, flush=True)
     if DRY_RUN:
         return
-    with (open(stdout, "w") if stdout else contextlib.nullcontext()) as f:
-        if subprocess.run(argv, stdout=f, env={**os.environ, **env}).returncode != 0:
-            fail(f"{shlex.join(argv)} failed")
+    with (open(stdout, "w") if stdout else contextlib.nullcontext()) as f, \
+         (open(log, "w") if log else contextlib.nullcontext()) as g:
+        if subprocess.run(argv, stdout=f, stderr=g, env={**os.environ, **env}).returncode != 0:
+            fail(f"{shlex.join(argv)} failed" + (f", see {log}" if log else ""))
 
 
 def git(*args):
@@ -119,17 +122,25 @@ def study_dir(a):
     return Path(f"runs/l{a.top_level}_{a.potential}_{now}_{commit}")
 
 
+def cache_entry(a, name):
+    """Value of a variable in the CMakeCache.txt of the build tree of --argv0."""
+    for line in (Path(a.argv0).parent / "CMakeCache.txt").read_text().splitlines():
+        if line.startswith(f"{name}:"):
+            return line.partition("=")[2]
+
+
 def record_source(a, out):
-    """The parameters and the source state of the study. dirty.patch holds the changes of tracked files only;
-    untracked files are listed in dirty.txt."""
+    """The parameters, the build type and the source state of the study. dirty.patch holds the changes of tracked
+    files only; untracked files are listed in dirty.txt."""
     with open(out / "params.txt", "w") as f:
         for name, value in vars(a).items():
             if isinstance(value, list):
                 value = " ".join(map(str, value))
             print(f"{name}={value}", file=f)
+        print(f"build_type={cache_entry(a, 'CMAKE_BUILD_TYPE')}", file=f)
     (out / "commit.txt").write_text(git("rev-parse", "HEAD"))
     (out / "dirty.txt").write_text(git("status", "--short"))
-    (out / "dirty.patch").write_text(git("diff"))
+    (out / "dirty.patch").write_text(git("diff", "HEAD"))
 
 
 def runs(a, binary):
@@ -179,6 +190,9 @@ def study(a, out):
     # The runs use a copy of the binary: rebuilding main_coarse during the study does not affect them
     binary = out / "main_coarse"
     if not DRY_RUN:
+        source = cache_entry(a, "CMAKE_HOME_DIRECTORY")
+        if Path(source).resolve() != SRC:
+            fail(f"{a.argv0} is built from {source}, not from {SRC}: run the study.py of that source tree")
         out.mkdir(parents=True)
         record_source(a, out)
         shutil.copy2(a.argv0, binary)
