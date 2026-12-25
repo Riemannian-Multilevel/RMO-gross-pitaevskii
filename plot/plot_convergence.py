@@ -77,7 +77,10 @@ def fig7_logs(args, ml_path):
 
 
 def logs_exist(figure, series):
-    """True if the logs of all `series` exist; otherwise warns that `figure` is skipped."""
+    """True if the logs of all `series` exist and differ; otherwise warns that `figure` is skipped."""
+    if len({path for path, *_ in series}) < len(series):
+        print(f"warning: {figure} skipped, two of its curves are the same run", file=sys.stderr)
+        return False
     missing = [Path(path).name for path, *_ in series if not Path(path).exists()]
     if missing:
         print(f"warning: {figure} skipped, missing: {', '.join(missing)}", file=sys.stderr)
@@ -253,6 +256,7 @@ TIKZ_STYLES = {
     "depth3": ("cpl2",        "triangle*", ""),
     "depth4": ("unia-purple", "square*",   "mark size=1.8pt, "),
     "depth5": ("cpl1",        "pentagon*", ""),
+    "depth6": ("teal",        "*",         ""),
 }
 
 TIKZ_PREAMBLE = r"""\documentclass[border=1pt]{standalone}

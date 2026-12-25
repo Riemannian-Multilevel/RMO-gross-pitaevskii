@@ -230,11 +230,12 @@ def median(a, out, new_study):
 
 
 def figures(a, out):
+    operator = "adj" if "adj" in a.transports else "proj"  # transport of Figures 8 and 9
     for beta in a.beta_range:
         for metric in a.metrics:
             run(["python3", SRC / "plot/plot_convergence.py", "--data-dir", out,
-                 "--out-dir", out / "figures" / f"b{beta}", "--metric", metric, "--beta", beta,
-                 "--level", a.top_level, "--suffix", a.potential,
+                 "--out-dir", out / "figures" / f"b{beta}", "--metric", metric, "--operator", operator,
+                 "--beta", beta, "--level", a.top_level, "--suffix", a.potential,
                  "--depths", ",".join(map(str, a.depths)), *shlex.split(a.plot_args)])
 
     # CPU time tables: the table compares the two metrics side by side
