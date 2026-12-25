@@ -35,9 +35,12 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent  # the source tree
 
-# --transport per transport token and metric token of the file names: proj Version IV, adj Version III
+# --transport per transport token and metric token of the file names.
+# proj, Version IV: the prolongation and the restriction project orthogonally in the metric of the token.
+# adj, Version III: the prolongation projects M-orthogonally for both metrics ("mass" in mass_adjoint). The restriction
+# is its adjoint in --metric: in the M-metric for mass, in the Euclidean metric for frob.
 TRANSPORTS = {"proj": {"mass": "mass", "frob": "frobenius_projection"},
-              "adj": {"mass": "mass_adjoint", "frob": "frobenius_adjoint"}}
+              "adj": {"mass": "mass_adjoint", "frob": "mass_adjoint"}}
 METRICS = {"mass": "mass", "frob": "frobenius"}
 
 DRY_RUN = False  # --dry-run: run() prints the commands without running them

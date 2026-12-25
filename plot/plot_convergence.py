@@ -21,6 +21,10 @@ frobenius, then the F-adjoint transport, not Version IV: its rows equal those
 of ml_frob_adj1_*, and the F-metric figure 7 labels it wrongly. From 2026-12-16
 on, ml_frob_proj_* is Version IV.
 
+In the studies up to 2026-12-22, ml_frob_adj*_* prolonged with the F-orthogonal
+projection. Later ones use the M-orthogonal projection, as Version III of the
+paper does for both metrics.
+
 With --format pdf (default) or tex, each figure is written as an \\input-able
 pgfplots tikzpicture fig<N>_<metric>.tex in the style of the manuscript's
 results_gp/optical_lattice/plot_GP_b1000_ol_*.tex (colors cpl1/2/4/6 and
