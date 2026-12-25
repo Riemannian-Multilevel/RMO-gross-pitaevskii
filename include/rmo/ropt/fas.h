@@ -276,6 +276,12 @@ public:
                     this->template cycle<TiltOracleType, TiltCoarseOracleType, CoarseModelType, CoarseResidualType>(
                         qk, qk_m, rk, zk, coarse_level_idx, std::cerr);
 
+                    // The coarse cycle accepted no step: the prolonged direction would be round-off
+                    if (zk == state.y) {
+                        coarse_step = CoarseStep::DISCARDED;
+                        goto fine_step;
+                    }
+
 #ifdef CPU_TIME
                     std::cerr << "[" << timer.cpu_time() << "] coarse: inverse retraction\n";
 #endif
